@@ -50,12 +50,13 @@ ENV=dev   # "dev" sends newsletter only to subscriber id=1; "prod" sends to all
 `app.py` orchestrates: scrapers → `database.salvar_vaga()` → `processar_funil()` → `enviar_emails()`
 
 ### Supabase tables
-- `vagas` — active job listings (deduplicated by `url_vaga`)
+- `vagas` — active job listings (deduplicated by `url_vaga`); `classificacao_ia` stores the funnel result for every job
+  (`tech funil` / `tech IA` / `non-tech funil` / `non-tech IA`; NULL = not classified yet)
 - `vagas_filtradas` — jobs that passed the tech funnel
 - `vagas_removidas` — jobs no longer found on company sites
 - `assinantes` — newsletter subscribers with `token_cancelamento` for unsubscribe links
 
-At the end of each run, `finalizar_ciclo_scraping()` moves any `vagas` row whose `ultima_atualizacao` is before today into `vagas_removidas` and deletes it from `vagas` and `vagas_filtradas`.
+At the end of each run, `finalizar_ciclo_scraping(empresas_ok)` moves `vagas` rows whose `ultima_atualizacao` is before today into `vagas_removidas` (only for companies whose scraper returned jobs) and deletes them from `vagas` and `vagas_filtradas`.
 
 ### Scraper contract
 Every module in `src/scrapers/` must export a single function:
@@ -64,13 +65,28 @@ def raspar() -> list[dict]:
     # returns list of dicts with keys: empresa, titulo, localizacao, modelo_trabalho, url_vaga
 ```
 
-Scrapers use `EMPRESA_URLS` and `SCRAPER_CONFIG` from `config/settings.py`. Most use Playwright (`sync_playwright`); a few use `requests` + BeautifulSoup.
+Scrapers read the ATS's own JSON API (or server-rendered HTML) with `requests` — **no Playwright**, except `Huawei.py`.
+Shared helpers live in `src/scrapers/_ats.py`: `raspar_gupy` (`__NEXT_DATA__`), `raspar_workday` (API `/wday/cxs/...`, facets resolved by name),
+`smartrecruiters_vagas`, `greenhouse_vagas`, `successfactors_csb_vagas`, `phenom_vagas`, `radancy_vagas`, `get_html`,
+`modelo_trabalho`, `slugify`, and the filters `eh_rmc` (Campinas metro cities) / `eh_tech` (tech terms in title/area).
+Big non-tech companies (banks, pharma, consumer goods, logistics) must pass `eh_rmc` **and** `eh_tech` so the Gemini funnel
+isn't flooded; tech companies take every RMC job (plus remote-Brazil where noted).
+Rules for new scrapers: filter country/region **at the source** (never download worldwide jobs), keep the `url_vaga` format stable
+(it is the dedup key), and prefer the API to Playwright. Per-site notes: `data/mapeamento-sites-vagas.md`.
+
+`finalizar_ciclo_scraping(empresas_ok)` only removes stale jobs of companies whose scraper returned ≥1 job in this cycle —
+a broken scraper keeps its jobs (the "scrapers vazios" alert e-mail still fires, except for keys in
+`SCRAPERS_SEM_ALERTA` in `config/settings.py` — companies where 0 jobs is normal).
 
 ### Smart funnel (`src/filtro_funil.py` + `src/database/processa_funil.py`)
 Three-stage classification:
 1. **NON_TECH_KEYWORDS match** → classified as `non-tech`, skipped
 2. **TECH_KEYWORDS match** → classified as `tech funil`, saved to `vagas_filtradas`
-3. **No match (dúvida)** → sent to Gemini API in batches of 20 → `tech IA` or `non-tech`
+3. **No match (dúvida)** → sent to Gemini API in batches of 20 (retries on 503/429) → `tech IA` or `non-tech IA`
+
+The funnel reads every `vagas` row with `classificacao_ia IS NULL` (any date) and writes the result back, so each job —
+tech or non-tech — is classified exactly once and never re-sent to Gemini. If Gemini fails, the batch stays NULL and is
+retried next cycle.
 
 ### Newsletter
 Templates are Jinja2 HTML files in `src/templates/`. The newsletter renders today's new tech jobs and the full active job count, with a per-subscriber unsubscribe token embedded in each email.
@@ -79,7 +95,7 @@ Templates are Jinja2 HTML files in `src/templates/`. The newsletter renders toda
 
 1. Create `src/scrapers/NewCompany.py` implementing `raspar()`
 2. Add the URL to `EMPRESA_URLS` in `config/settings.py`
-3. Add an entry to `SCRAPERS_ATIVOS` in `config/settings.py`
+3. Add an entry to `SCRAPERS_ATIVOS` in `config/settings.py` (key = module file name, capitalized — the Airflow DAG derives the module from it)
 4. Import the module and add it to `SCRAPERS_MAP` in `app.py`
 5. Copy `src/test/unit_test/TEMPLATE_TEST.py` → `test_newcompy.py` and adapt it
 

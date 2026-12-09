@@ -1,0 +1,176 @@
+# ============================================================================
+# Airflow 3.3.2 — versão ENXUTA para VPS de 4GB que já roda outras coisas.
+#
+# Diferenças vs. o docker-compose oficial do Airflow:
+#   - LocalExecutor em vez de CeleryExecutor  -> sem Redis, sem worker separado
+#   - Sem triggerer (só é necessário para deferrable operators; não usamos)
+#   - Sem exemplos carregados
+#   - mem_limit em TODO container, pra Airflow nunca roubar RAM dos seus
+#     outros serviços. Teto total ~2,2GB; uso real parado ~900MB.
+#
+# ATENÇÃO conceitual: no LocalExecutor as tasks rodam como SUBPROCESSOS do
+# scheduler. Ou seja, o Chromium do Playwright vive dentro do container
+# airflow-scheduler -> é por isso que só ele tem mem_limit alto (1200m).
+# ============================================================================
+---
+x-airflow-common: &airflow-common
+  build: .
+  image: 019jobs/airflow:3.3.2
+  env_file:
+    - .env
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${POSTGRES_PASSWORD:-airflow}@postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${FERNET_KEY}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${JWT_SECRET}
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: 'http://airflow-apiserver:8080/execution/'
+
+    # --- Economia de RAM e CPU -------------------------------------------
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'         # não carrega os ~50 DAGs de exemplo
+    AIRFLOW__CORE__PARALLELISM: '2'               # máx. de tasks simultâneas na instância toda
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: '2'
+    AIRFLOW__API__WORKERS: '1'                    # 1 worker gunicorn no api-server
+    AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES: '1'
+    AIRFLOW__DAG_PROCESSOR__MIN_FILE_PROCESS_INTERVAL: '300'  # reparsa DAGs a cada 5min, não a cada 30s
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'        # DAG novo nasce pausado (você liga na mão)
+
+    # --- Fuso e código do app --------------------------------------------
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
+    AIRFLOW__API__BASE_URL: ${AIRFLOW_BASE_URL:-http://localhost:8080}
+    PYTHONPATH: /opt/019jobs           # deixa `from src...` e `from config...` funcionar
+    PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    TZ: America/Sao_Paulo
+
+    # --- Identidade para o git commit do gerar_pagina.py -----------------
+    GIT_AUTHOR_NAME: ${GIT_AUTHOR_NAME:-019jobs-bot}
+    GIT_AUTHOR_EMAIL: ${GIT_AUTHOR_EMAIL:-bot@zerodezenovejobs.com.br}
+    GIT_COMMITTER_NAME: ${GIT_AUTHOR_NAME:-019jobs-bot}
+    GIT_COMMITTER_EMAIL: ${GIT_AUTHOR_EMAIL:-bot@zerodezenovejobs.com.br}
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+    - ./config:/opt/airflow/config
+    # O repositório inteiro, para as tasks importarem src/ e config/.
+    # Montado read-write porque gerar_pagina.py escreve docs/index.html.
+    - ../:/opt/019jobs
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine     # alpine: ~40MB menor que a imagem padrão
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airflow}
+      POSTGRES_DB: airflow
+    # Postgres default reserva memória para carga alta; aqui a carga é mínima.
+    command: >
+      postgres
+      -c shared_buffers=64MB
+      -c max_connections=30
+      -c work_mem=4MB
+    volumes:
+      - postgres-db-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    mem_limit: 256m
+    restart: unless-stopped
+
+  # Interface web + API de execução das tasks.
+  # Exposto só em 127.0.0.1: a VPS é pública, o acesso é via túnel SSH.
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    mem_limit: 400m
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Decide o que rodar e quando. No LocalExecutor, TAMBÉM executa as tasks
+  # (é aqui que o Chromium sobe) -> mem_limit maior.
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 60s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    mem_limit: 1200m
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  # No Airflow 3 o parsing dos arquivos de DAG é um processo separado do
+  # scheduler (não é opcional). Ele lê ./dags e registra no banco.
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 60s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    mem_limit: 400m
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Roda UMA vez: cria as tabelas, o usuário admin e o pool dos scrapers.
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -e
+        mkdir -p /opt/airflow/{logs,dags,config}
+        /entrypoint airflow version
+        # Pool com 1 slot: serializa os 25 scrapers para só 1 Chromium por vez.
+        # Suba para 2 na UI (Admin > Pools) quando confirmar que há RAM sobrando.
+        /entrypoint airflow pools set scrapers 1 "Scrapers Playwright - 1 Chromium por vez"
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: 'true'
+      _AIRFLOW_WWW_USER_CREATE: 'true'
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+    user: "0:0"
+    mem_limit: 512m
+    restart: "no"
+
+  # Atalho para rodar comandos da CLI:
+  #   docker compose run --rm airflow-cli airflow dags list
+  airflow-cli:
+    <<: *airflow-common
+    profiles: [cli]
+    command: ["bash", "-c", "airflow"]
+    mem_limit: 512m
+
+volumes:
+  postgres-db-volume:

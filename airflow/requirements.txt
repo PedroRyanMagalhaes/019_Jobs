@@ -1,0 +1,12 @@
+# Dependências do app 019jobs que NÃO vêm na imagem do Airflow.
+# Propositalmente enxuto: cada pacote aqui vira peso na imagem e RAM no container.
+# (O requirements.txt da raiz é um `pip freeze` do ambiente todo — não use pra build.)
+
+playwright==1.54.0          # scrapers
+beautifulsoup4==4.14.2      # scrapers que usam requests+BS4
+requests>=2.31,<3           # scrapers + chamada REST do Gemini no funil
+supabase==2.28.3            # banco
+resend==2.29.0              # newsletter
+python-dotenv>=1.0          # config/settings.py lê o .env
+
+# Jinja2 já vem com o Airflow — não precisa declarar.

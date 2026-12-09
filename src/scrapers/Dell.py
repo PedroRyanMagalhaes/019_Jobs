@@ -5,99 +5,65 @@ if __name__ == "__main__":
     root_dir = Path(__file__).parent.parent.parent
     sys.path.insert(0, str(root_dir))
 
-from playwright.sync_api import sync_playwright, TimeoutError
-from config.settings import EMPRESA_URLS, SCRAPER_CONFIG
-import os
+import requests
+
+from src.scrapers._ats import HEADERS, TIMEOUT, modelo_trabalho
+
+# A Dell trocou o jobs.dell.com (Radancy) pelo Oracle Recruiting Cloud.
+BASE = "https://enterpriseplatform.dell.com"
+SITE = "CX_1001"
+RAIO_KM = 50  # mesmo raio da busca antiga (Hortolândia, 50 km → pega Campinas e região)
+
+
+def _location_id(nome):
+    """Descobre o id de local do Oracle pelo nome (ex.: 'Hortolandia')."""
+    resp = requests.get(
+        f"{BASE}/hcmRestApi/resources/latest/recruitingCESearchAutoSuggestions",
+        params={"expand": "all", "onlyData": "true", "finder": f"findByLoc;string={nome}", "limit": 20},
+        headers=HEADERS, timeout=TIMEOUT,
+    )
+    resp.raise_for_status()
+    for item in resp.json().get("items") or []:
+        if item.get("Country") == "Brazil" and (item.get("City") or "").upper() == nome.upper():
+            return item["Id"]
+    raise RuntimeError(f"Local '{nome}' não encontrado no Oracle da Dell")
+
 
 def raspar():
-    """
-    Realiza o scraping das vagas da Dell, com seletor corrigido baseado no ID da seção.
-    """
-    
-    url = EMPRESA_URLS.get("Dell")
-    if not url:
-        print("❌ URL da Dell não encontrada nas configurações.")
+    """Dell (Oracle Recruiting Cloud) — vagas num raio de 50 km de Hortolândia. API JSON pública."""
+    print(f"Iniciando scraper da Dell em {BASE}/hcmUI/CandidateExperience/en/sites/careers (via API)")
+    try:
+        loc_id = _location_id("Hortolandia")
+        finder = (f"findReqs;siteNumber={SITE},limit=100,locationId={loc_id},"
+                  f"radius={RAIO_KM},radiusUnit=KM,sortBy=POSTING_DATES_DESC")
+        resp = requests.get(
+            f"{BASE}/hcmRestApi/resources/latest/recruitingCEJobRequisitions",
+            params={"onlyData": "true", "expand": "requisitionList", "finder": finder},
+            headers=HEADERS, timeout=TIMEOUT,
+        )
+        resp.raise_for_status()
+        item = (resp.json().get("items") or [{}])[0]
+    except Exception as e:
+        print(f"❌ Erro ao buscar vagas da Dell: {e}")
         return []
 
-    vagas_para_salvar = []
-    base_url = "https://jobs.dell.com"
+    reqs = item.get("requisitionList") or []
+    print(f"{item.get('TotalJobsCount', 0)} vagas num raio de {RAIO_KM} km de Hortolândia.")
+    vagas = []
+    for r in reqs:
+        vaga = {
+            "empresa": "Dell",
+            "titulo": (r.get("Title") or "").strip(),
+            "localizacao": r.get("PrimaryLocation") or "Hortolândia",
+            "modelo_trabalho": modelo_trabalho(r.get("WorkplaceType"), "Não informado"),
+            "url_vaga": f"{BASE}/hcmUI/CandidateExperience/en/sites/careers/job/{r['Id']}",
+        }
+        vagas.append(vaga)
+        print(f"  [VAGA VÁLIDA] {vaga['titulo']} ({vaga['localizacao']}) -> {vaga['modelo_trabalho']}")
 
-    print(f"Iniciando scraper para a Dell em {url}")
+    print(f"\nAnálise finalizada. {len(vagas)} vagas selecionadas para salvar.")
+    return vagas
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=SCRAPER_CONFIG.get("headless", True))
-        context = browser.new_context(user_agent=SCRAPER_CONFIG.get("user_agent"))
-        # Nega permissão de geolocalização para evitar pop-ups
-        context.grant_permissions([], origin=url)
-        page = context.new_page()
-        
-        try:
-            page.goto(url, wait_until="domcontentloaded", timeout=SCRAPER_CONFIG.get("timeout", 60000))
-            print("✅ Estrutura da página carregada.")
 
-            # --- TENTATIVA DE ACEITAR COOKIES ---
-            try:
-                print("Procurando por banner de cookies...")
-                cookie_button = page.locator("#igdpr-button")
-                if cookie_button.is_visible(timeout=5000):
-                    cookie_button.click()
-                    print("✅ Banner de cookies aceito.")
-                    page.wait_for_timeout(2000) # Espera a página reagir
-                else:
-                     print("⚠️ Banner de cookies não apareceu.")
-            except Exception:
-                print("⚠️ Erro ao tentar interagir com banner de cookies (pode já ter sido aceito).")
-
-            print("\nIniciando análise das vagas...")
-            
-            # --- CORREÇÃO PRINCIPAL: NOVO SELETOR E ESPERA ---
-            # O seletor agora usa o ID que você mostrou no print: #search-results-list
-            seletor_vagas = '#search-results-list ul > li'
-            
-            try:
-                # Espera até que pelo menos uma vaga seja visível na tela
-                print("Aguardando a lista de vagas carregar...")
-                page.wait_for_selector(seletor_vagas, timeout=20000)
-            except TimeoutError:
-                 print("❌ Timeout: A lista de vagas não carregou. Pode não haver vagas para este filtro.")
-                 return []
-
-            vaga_items = page.locator(seletor_vagas).all()
-            print(f"Analisando {len(vaga_items)} vagas encontradas.")
-
-            for item in vaga_items:
-                # Verifica se é um item de vaga real (tem que ter um link <a> dentro)
-                link_tag = item.locator('a').first
-                if link_tag.count() == 0:
-                    continue
-                
-                titulo_tag = link_tag.locator('h2')
-                localizacao_tag = link_tag.locator('span.job-location')
-
-                if titulo_tag.count() > 0 and localizacao_tag.count() > 0:
-                    titulo = titulo_tag.inner_text().strip()
-                    localizacao = localizacao_tag.inner_text().strip()
-                    url_relativa = link_tag.get_attribute('href')
-                    url_vaga = f"{base_url}{url_relativa}" if not url_relativa.startswith('http') else url_relativa
-                    
-                    dados_vaga = {
-                        "empresa": "Dell",
-                        "titulo": titulo,
-                        "localizacao": localizacao,
-                        "modelo_trabalho": "Não informado",
-                        "url_vaga": url_vaga
-                    }
-                    vagas_para_salvar.append(dados_vaga)
-                    print(f"  [VAGA VÁLIDA] {titulo} ({localizacao})")
-            
-        except Exception as e:
-            print(f"❌ Ocorreu um erro crítico no scraper da Dell: {e}")
-        finally:
-            if browser.is_connected():
-                browser.close()
-            print("Scraper finalizado.")
-
-    print(f"\nAnálise finalizada. {len(vagas_para_salvar)} vagas selecionadas para salvar.")
-    return vagas_para_salvar
-
-# --- BLOCO DE TESTE ---
+if __name__ == "__main__":
+    print(len(raspar()))

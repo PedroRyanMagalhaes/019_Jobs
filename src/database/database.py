@@ -36,14 +36,42 @@ def iniciar_ciclo_scraping():
     print("Iniciando novo ciclo de scraping...")
 
 
-def finalizar_ciclo_scraping():
-    """Move vagas nao atualizadas hoje para vagas_removidas e as apaga."""
+def finalizar_ciclo_scraping(empresas_ok):
+    """
+    Move para vagas_removidas as vagas nao atualizadas hoje — mas SO das empresas
+    cujo scraper funcionou neste ciclo (retornou >= 1 vaga).
+
+    Por que: se um scraper quebra (timeout, layout mudou), ele retorna [] e
+    nenhuma vaga dele e atualizada. Sem esse filtro, TODAS as vagas da empresa
+    iam para vagas_removidas como se tivessem fechado (no run de 2026-12-08
+    foram 403). Empresa com scraper vazio mantem as vagas ate voltar a funcionar
+    (o e-mail de alerta de scrapers vazios avisa).
+
+    empresas_ok: valores do campo `empresa` das vagas coletadas hoje
+                 (ex.: {"Bosch", "Ambev Tech", "3M"}).
+    """
     print("Finalizando ciclo de scraping e limpando vagas antigas...")
+    empresas_ok = sorted({e for e in (empresas_ok or []) if e})
+    if not empresas_ok:
+        print("Nenhum scraper retornou vagas neste ciclo — limpeza ignorada para preservar os dados.")
+        return
+
     sb = get_supabase()
     data_hoje = datetime.now().date().isoformat()
 
-    res = sb.table("vagas").select("*").lt("ultima_atualizacao", data_hoje).execute()
+    res = (
+        sb.table("vagas").select("*")
+        .lt("ultima_atualizacao", data_hoje)
+        .in_("empresa", empresas_ok)
+        .execute()
+    )
     vagas_antigas = res.data
+
+    preservadas = sb.table("vagas").select("empresa").lt("ultima_atualizacao", data_hoje).execute().data
+    preservadas = [v["empresa"] for v in preservadas if v["empresa"] not in empresas_ok]
+    if preservadas:
+        print(f"🛡️  {len(preservadas)} vagas preservadas de empresas cujo scraper não retornou nada hoje: "
+              f"{sorted(set(preservadas))}")
 
     if not vagas_antigas:
         print("Nenhuma vaga antiga encontrada")
@@ -68,10 +96,12 @@ def finalizar_ciclo_scraping():
 
     sb.table("vagas_removidas").insert(removidas).execute()
 
+    # Apaga em lotes (1 request por 100 URLs, em vez de 2 requests por vaga)
     urls = [v["url_vaga"] for v in vagas_antigas]
-    for url in urls:
-        sb.table("vagas").delete().eq("url_vaga", url).execute()
-        sb.table("vagas_filtradas").delete().eq("url_vaga", url).execute()
+    for i in range(0, len(urls), 100):
+        lote = urls[i:i + 100]
+        sb.table("vagas").delete().in_("url_vaga", lote).execute()
+        sb.table("vagas_filtradas").delete().in_("url_vaga", lote).execute()
 
     print(f"{len(vagas_antigas)} vagas movidas para vagas_removidas")
 

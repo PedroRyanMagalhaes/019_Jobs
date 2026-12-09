@@ -1,5 +1,3 @@
-#OK
-
 # Ajusta o path quando executado diretamente
 if __name__ == "__main__":
     import sys
@@ -7,102 +5,36 @@ if __name__ == "__main__":
     root_dir = Path(__file__).parent.parent.parent
     sys.path.insert(0, str(root_dir))
 
-import time
-import random
-from playwright.sync_api import sync_playwright, TimeoutError
-from config.settings import EMPRESA_URLS, SCRAPER_CONFIG
+from src.scrapers._ats import log_vaga, smartrecruiters_slug, smartrecruiters_vagas
+
+# trid fixo: mantém o mesmo formato de URL que o scraper antigo salvava (deduplicação)
+TRID = "db56bb2e-8a0c-4faa-9b8d-298f76b85aae"
+
 
 def raspar():
-    """
-    Realiza o scraping das vagas da Bosch para a localidade de Campinas.
-    - Clica em "Mostrar mais empregos" para carregar todas as vagas.
-    - Extrai título, URL, e outros dados relevantes.
-    """
-    
-    url = EMPRESA_URLS.get("Bosch")
-    if not url:
-        print("❌ URL da Bosch não encontrada nas configurações.")
+    """Bosch (SmartRecruiters) — API pública, filtro Brasil + Campinas na fonte. Modelo: Híbrido (regra do projeto)."""
+    print("Iniciando scraper da Bosch via API SmartRecruiters (BoschGroup, br, Campinas)")
+    try:
+        jobs = smartrecruiters_vagas("BoschGroup", country="br", city="Campinas")
+    except Exception as e:
+        print(f"❌ Erro ao buscar vagas da Bosch: {e}")
         return []
 
-    vagas_encontradas = []
+    vagas = []
+    for job in jobs:
+        vaga = {
+            "empresa": "Bosch",
+            "titulo": (job.get("name") or "").strip(),
+            "localizacao": (job.get("location") or {}).get("city") or "Campinas",
+            "modelo_trabalho": "Híbrido",
+            "url_vaga": f"https://jobs.smartrecruiters.com/BoschGroup/{job['id']}-{smartrecruiters_slug(job['name'])}?trid={TRID}",
+        }
+        vagas.append(vaga)
+        log_vaga(vaga)
 
-    print(f"Iniciando scraper para a Bosch em {url}")
+    print(f"\nAnálise finalizada. {len(vagas)} vagas selecionadas para salvar.")
+    return vagas
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=SCRAPER_CONFIG.get("headless", True),
-            args=['--no-sandbox', '--disable-setuid-sandbox']
-        )
-        page = browser.new_page(user_agent=SCRAPER_CONFIG.get("user_agent"))
-        
-        try:
-            page.goto(url, timeout=SCRAPER_CONFIG.get("timeout", 3000))
-            page.wait_for_load_state('domcontentloaded')
 
-            print("Procurando pela seção de vagas de Campinas...")
-            # Busca todas as seções de Campinas (pode haver múltiplas devido a capitalização diferente)
-            campinas_sections = page.locator("section.openings-section").filter(has_text="Campinas, Brasil")
-            
-            sections_count = campinas_sections.count()
-            if sections_count == 0:
-                print("⚠️ Seção de Campinas não encontrada na página. Encerrando scraper da Bosch.")
-                browser.close()
-                return []
-            
-            print(f"✅ {sections_count} seção(ões) de Campinas encontrada(s).")
-
-            # Processa cada seção de Campinas encontrada
-            for section_index in range(sections_count):
-                campinas_section = campinas_sections.nth(section_index)
-                print(f"\n--- Processando seção {section_index + 1} de {sections_count} ---")
-                
-                # Clica em "Mostrar mais" para carregar todas as vagas desta seção
-                while True:
-                    try:
-                        show_more_button = campinas_section.get_by_role("link", name="Mostrar mais empregos")
-                        
-                        if show_more_button.is_visible(timeout=5000):
-                            print("Carregando mais vagas...")
-                            show_more_button.click()
-                            time.sleep(random.uniform(1.5, 2.5))
-                        else:
-                            print("Botão 'Mostrar mais' não está mais visível.")
-                            break
-                    except Exception:
-                        print("Todas as vagas desta seção foram carregadas.")
-                        break
-
-                print("Coletando informações das vagas...")
-                lista_vagas_li = campinas_section.locator("li.opening-job")
-                count = lista_vagas_li.count()
-                print(f"Encontrados {count} elementos de vagas nesta seção.")
-
-                for i in range(count):
-                    vaga_li = lista_vagas_li.nth(i)
-                    
-                    titulo_vaga_element = vaga_li.locator("h4.job-title")
-                    link_vaga_element = vaga_li.locator("a.link--block")
-                    
-                    titulo = titulo_vaga_element.inner_text().strip()
-                    url_vaga = link_vaga_element.get_attribute('href')
-                    
-                    dados_vaga = {
-                        "empresa": "Bosch",
-                        "titulo": titulo,
-                        "localizacao": "Campinas",
-                        "modelo_trabalho": "Híbrido",
-                        "url_vaga": url_vaga,
-                    }
-                    vagas_encontradas.append(dados_vaga)
-                    print(f"  - Vaga coletada: {titulo}")
-
-        except TimeoutError:
-            print(f"❌ Timeout ao tentar carregar a página: {url}")
-        except Exception as e:
-            print(f"❌ Ocorreu um erro inesperado no scraper da Bosch: {e}")
-        finally:
-            browser.close()
-            print("Scraper da Bosch finalizado.")
-
-    return vagas_encontradas
-
+if __name__ == "__main__":
+    print(len(raspar()))

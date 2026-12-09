@@ -98,3 +98,7 @@ src/assets/
 
 # Backups locais do banco
 src/database/backups/
+# Airflow
+airflow/.env
+airflow/logs/
+airflow/config/

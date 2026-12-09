@@ -29,10 +29,11 @@ SCRAPER_CONFIG = {
 EMPRESA_URLS = {
     "Bosch": "https://careers.smartrecruiters.com/BoschGroup/brazil",
     "Cpfl": "https://vagas.cpfl.com.br/search",
-    "Ciandt": "https://ciandt.com/br/pt-br/carreiras/oportunidades",
+    "Ciandt": "https://jobs.lever.co/ciandt",
+    "CI&T": "https://jobs.lever.co/ciandt",  # chave usada em SCRAPERS_ATIVOS (alerta de vazios)
     "Johndeere": "https://careers.deere.com/careers?start=0&location=Brazil&pid=137479995061&sort_by=timestamp&filter_include_remote=1",
     "Enforce": "https://job-boards.greenhouse.io/enforce",
-    "Dell": "https://jobs.dell.com/pt-br/busca-de-vagas/Hortol%C3%A2ndia%2C%20S%C3%A3o%20Paulo/375/4/3469034-3448433-6322273-3461655/-22x85833/-47x22/50/2",
+    "Dell": "https://enterpriseplatform.dell.com/hcmUI/CandidateExperience/en/sites/careers",
     "Lenovo": "https://jobs.lenovo.com/en_US/careers/SearchJobs/?13036=%5B12016606%5D&13036_format=6621&13037=%5B12019986%5D&13037_format=6622&listFilterMode=1&jobRecordsPerPage=10&",
     "Venturus":"https://venturus.inhire.app/vagas/",
     "Ype": "https://carreirasype.gupy.io/",
@@ -52,7 +53,27 @@ EMPRESA_URLS = {
     "Cnhindustrial": "https://join.cnh.com/search/?q=&markerViewed=&carouselIndex=&facetFilters=%7B%22jobLocationCountry%22%3A%5B%22Brasil%22%5D%7D&pageNumber=0",
     "Goodyear": "https://goodyear.wd1.myworkdayjobs.com/GoodyearCareers?locations=8e6033e1c034100168b54cd8fd530000",
     "Tresm": "https://3m.wd1.myworkdayjobs.com/Search?Location_Country=1a29bb1357b240ab99a2fa755cc87c0e",
-    # "Abinbev": "https://www.linkedin.com/jobs/search?keywords=Ab%20Inbev&location=Greater%20Campinas&geoId=90009580&trk=public_jobs_jobs-search-bar_search-submit&position=1&pageNum=0"
+    # --- Empresas do PDF "Verificação de Empresas em Campinas e Região" (2026-12-08) ---
+    "Cadence": "https://cadence.wd1.myworkdayjobs.com/External_Careers",
+    "Hp": "https://hp.wd5.myworkdayjobs.com/ExternalCareerSite",
+    "Broadcom": "https://broadcom.wd1.myworkdayjobs.com/External_Career",
+    "Santander": "https://santander.wd3.myworkdayjobs.com/pt-BR/SantanderCareers",
+    "Bayer": "https://bayer.wd103.myworkdayjobs.com/en-US/Bayer_External_Career_Site",
+    "Serasa": "https://jobs.smartrecruiters.com/Experian",
+    "Syngenta": "https://jobs.syngenta.com/",
+    "Dhl": "https://careers.dhl.com/global/en/search-results?keywords=Campinas",
+    "Merck": "https://careers.merckgroup.com/global/en/search-results?keywords=Campinas",
+    "Basf": "https://basf.jobs/red_SA/search/",
+    "Nestle": "https://jobdetails.nestle.com/search/?q=&locationsearch=Campinas",
+    "Unilever": "https://careers.unilever.com/search-jobs/Campinas",
+    "Synopsys": "https://careers.synopsys.com/search-jobs/Brazil",
+    "Pepsico": "https://www.pepsicojobs.com/main/jobs?location=Brazil",
+    "Assertiva": "https://assertiva.gupy.io/",
+    "Clearsale": "https://clearsale.gupy.io/",
+    "Icarotech": "https://icarotech.gupy.io/",
+    "Itau": "https://vemproitau.gupy.io/",
+    "Eurofarma": "https://eurofarma.gupy.io/",
+    "Suzano": "https://suzano.gupy.io/",
 }
 
 # Lista de scrapers ativos
@@ -82,8 +103,36 @@ SCRAPERS_ATIVOS = [
     ("Cnhindustrial", "CNH Industrial"),
     ("Goodyear", "Goodyear"),
     ("Tresm", "3M"),
-    # ("Abinbev", "AB InBev"),
+    # --- Empresas do PDF (2026-12-08) ---
+    ("Cadence", "Cadence"),
+    ("Hp", "HP"),
+    ("Broadcom", "Broadcom"),
+    ("Santander", "Santander"),
+    ("Bayer", "Bayer"),
+    ("Serasa", "Serasa Experian"),
+    ("Syngenta", "Syngenta"),
+    ("Dhl", "DHL"),
+    ("Merck", "Merck"),
+    ("Basf", "BASF"),
+    ("Nestle", "Nestlé"),
+    ("Unilever", "Unilever"),
+    ("Synopsys", "Synopsys"),
+    ("Pepsico", "PepsiCo"),
+    ("Assertiva", "Assertiva"),
+    ("Clearsale", "ClearSale"),
+    ("Icarotech", "Icaro Tech"),
+    ("Itau", "Itaú Unibanco"),
+    ("Eurofarma", "Eurofarma"),
+    ("Suzano", "Suzano"),
 ]
+
+# Scrapers em que "0 vagas" é o normal (empresa grande não-tech, ou quase sem vaga na RMC):
+# não entram no e-mail de alerta de scrapers vazios, senão o alerta vira ruído diário.
+# ⚠️ Contrapartida: se um destes quebrar, o alerta não avisa — conferir o log de vez em quando.
+SCRAPERS_SEM_ALERTA = {
+    "Cadence", "Hp", "Broadcom", "Santander", "Bayer", "Syngenta", "Merck", "Basf", "Nestle",
+    "Unilever", "Synopsys", "Pepsico", "Assertiva", "Clearsale", "Icarotech", "Itau", "Eurofarma", "Suzano",
+}
 
 # Configuração da Gemini API
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "SUA_API_KEY_AQUI")  # Lê do arquivo .env

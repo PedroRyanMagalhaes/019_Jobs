@@ -24,7 +24,8 @@ from src.scrapers import Goodyear
 from src.scrapers import Toyota
 from src.scrapers import Tresm
 from src.scrapers import Cnhindustrial
-from config.settings import SCRAPERS_ATIVOS, EMPRESA_URLS, ENV
+from src.scrapers import (Cadence, Hp, Broadcom, Santander, Bayer, Serasa, Syngenta, Dhl, Merck, Basf, Nestle, Unilever, Synopsys, Pepsico, Assertiva, Clearsale, Icarotech, Itau, Eurofarma, Suzano)
+from config.settings import SCRAPERS_ATIVOS, SCRAPERS_SEM_ALERTA, EMPRESA_URLS, ENV
 
 
 # Mapeamento de nomes para módulos
@@ -53,8 +54,27 @@ SCRAPERS_MAP = {
     "Goodyear": Goodyear,
     "Toyota": Toyota,
     "Tresm": Tresm,
-    "Cnhindustrial": Cnhindustrial
-    
+    "Cnhindustrial": Cnhindustrial,
+    "Cadence": Cadence,
+    "Hp": Hp,
+    "Broadcom": Broadcom,
+    "Santander": Santander,
+    "Bayer": Bayer,
+    "Serasa": Serasa,
+    "Syngenta": Syngenta,
+    "Dhl": Dhl,
+    "Merck": Merck,
+    "Basf": Basf,
+    "Nestle": Nestle,
+    "Unilever": Unilever,
+    "Synopsys": Synopsys,
+    "Pepsico": Pepsico,
+    "Assertiva": Assertiva,
+    "Clearsale": Clearsale,
+    "Icarotech": Icarotech,
+    "Itau": Itau,
+    "Eurofarma": Eurofarma,
+    "Suzano": Suzano,
 }
 
 def _url_empresa(modulo_key: str) -> str:
@@ -85,6 +105,7 @@ def main():
 
     total_novas_vagas = 0
     scrapers_vazios = []  # (nome_empresa, url) para alerta
+    empresas_ok = set()   # campo `empresa` das vagas coletadas — só essas entram na limpeza
 
     for scraper_module, nome_empresa, modulo_key in SCRAPERS_A_EXECUTAR:
         print(f"\n--- PASSO: Executando Scraper da {nome_empresa} ---")
@@ -97,6 +118,7 @@ def main():
         if vagas_coletadas:
             print(f"Processando {len(vagas_coletadas)} vagas encontradas na {nome_empresa}...")
             novas_vagas_salvas = 0
+            empresas_ok.update(v.get("empresa") for v in vagas_coletadas)
             for vaga in vagas_coletadas:
                 if database.salvar_vaga(vaga):
                     novas_vagas_salvas += 1
@@ -104,7 +126,8 @@ def main():
             total_novas_vagas += novas_vagas_salvas
         else:
             print(f"⚠️  Nenhuma vaga retornada pela {nome_empresa}.")
-            scrapers_vazios.append((nome_empresa, _url_empresa(modulo_key)))
+            if modulo_key not in SCRAPERS_SEM_ALERTA:
+                scrapers_vazios.append((nome_empresa, _url_empresa(modulo_key)))
 
     # Alerta de scrapers vazios
     if scrapers_vazios:
@@ -116,7 +139,7 @@ def main():
             print(f"❌ Erro ao enviar alerta: {e}")
 
     print("\n--- PASSO FINAL: Finalizando Ciclo de Scraping ---")
-    database.finalizar_ciclo_scraping()
+    database.finalizar_ciclo_scraping(empresas_ok)
     
     # Estatísticas finais
     vagas_ativas = database.contar_vagas()

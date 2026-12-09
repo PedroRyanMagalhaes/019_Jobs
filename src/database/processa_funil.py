@@ -1,19 +1,9 @@
+import time
 import json
 import requests
-from datetime import date
 from config.settings import GEMINI_API_KEY
-from src.filtro_funil import filtrar_por_palavras_chave, agrupar_duvidas
+from src.filtro_funil import filtrar_por_palavras_chave
 from src.database.supabase_client import get_supabase
-
-
-def ler_vagas_do_dia():
-    """
-    Retorna todas as vagas coletadas hoje do Supabase.
-    """
-    sb = get_supabase()
-    data_hoje = date.today().isoformat()
-    res = sb.table("vagas").select("*").eq("data_coleta", data_hoje).execute()
-    return res.data
 
 
 def criar_banco_filtrado(_db_path=None):
@@ -79,119 +69,150 @@ Títulos para classificar:
 {json.dumps(titulos, ensure_ascii=False, indent=2)}"""
     
     payload = {
-        "contents": [{"parts": [{"text": prompt}]}]
+        "contents": [{"parts": [{"text": prompt}]}],
+        # Pede JSON puro (sem markdown) — evita "Erro ao decodificar JSON"
+        "generationConfig": {"responseMimeType": "application/json"},
     }
-    
-    try:
-        print(f"🤖 Enviando {len(titulos)} títulos para a Gemini API...")
-        response = requests.post(url, json=payload)
-        
-        if response.status_code == 200:
-            resposta_text = response.json()['candidates'][0]['content']['parts'][0]['text']
-            print(f"📋 Resposta da IA:\n{resposta_text}")
-            
-            # Tentar extrair JSON da resposta
-            try:
-                # Remover markdown se houver
+
+    # Retry com espera crescente: 503 ("high demand") e 429 costumam ser temporários.
+    # Sem isso o lote inteiro caía como non-tech (só reclassificado no dia seguinte).
+    for tentativa in range(1, 5):
+        try:
+            print(f"🤖 Enviando {len(titulos)} títulos para a Gemini API (tentativa {tentativa})...")
+            response = requests.post(url, json=payload, timeout=120)
+
+            if response.status_code == 200:
+                resposta_text = response.json()['candidates'][0]['content']['parts'][0]['text']
+                print(f"📋 Resposta da IA:\n{resposta_text}")
                 if "```json" in resposta_text:
                     resposta_text = resposta_text.split("```json")[1].split("```")[0]
                 elif "```" in resposta_text:
                     resposta_text = resposta_text.split("```")[1].split("```")[0]
-                
-                result = json.loads(resposta_text.strip())
-                return result
-            except json.JSONDecodeError as e:
-                print(f"❌ Erro ao decodificar JSON da IA: {e}")
-                print(f"Resposta recebida: {resposta_text}")
+                try:
+                    return json.loads(resposta_text.strip())
+                except json.JSONDecodeError as e:
+                    print(f"❌ Erro ao decodificar JSON da IA: {e}")
+            elif response.status_code in (429, 500, 502, 503, 504):
+                print(f"⚠️ Gemini indisponível ({response.status_code}).")
+            else:
+                print(f"❌ Erro na API Gemini: {response.status_code} - {response.text}")
                 return {}
-        else:
-            print(f"❌ Erro na API Gemini: {response.status_code} - {response.text}")
-            return {}
-    except Exception as e:
-        print(f"❌ Erro ao chamar Gemini API: {e}")
-        return {}
+        except Exception as e:
+            print(f"❌ Erro ao chamar Gemini API: {e}")
+
+        if tentativa < 4:
+            espera = 15 * tentativa
+            print(f"   ⏳ Tentando de novo em {espera}s...")
+            time.sleep(espera)
+
+    print("❌ Gemini falhou em todas as tentativas — lote fica para o próximo ciclo.")
+    return {}
 
 # Função auxiliar para remover vagas do banco filtrado que não estão mais no banco principal
 # (REMOVIDA - agora essa lógica está no database.py na função finalizar_ciclo_scraping)
 
 # Funil completo
 
+# --------------------------------------------------------------------------
+# Classificação persistida em vagas.classificacao_ia
+#   'tech funil' | 'tech IA' | 'non-tech funil' | 'non-tech IA'  (NULL = ainda não classificada)
+# Cada vaga é classificada UMA vez na vida: tech e non-tech ficam gravadas e
+# nunca voltam para a Gemini. Se a Gemini falhar, a vaga continua NULL e é
+# tentada de novo no próximo ciclo (antes ela se perdia para sempre).
+# --------------------------------------------------------------------------
+def _ler_todas(tabela, colunas, filtro=None):
+    """Lê todas as linhas (o Supabase devolve no máx. 1000 por requisição)."""
+    sb = get_supabase()
+    linhas, inicio = [], 0
+    while True:
+        q = sb.table(tabela).select(colunas)
+        if filtro:
+            q = filtro(q)
+        lote = q.range(inicio, inicio + 999).execute().data
+        linhas.extend(lote)
+        if len(lote) < 1000:
+            return linhas
+        inicio += 1000
+
+
+def ler_vagas_pendentes():
+    """Vagas ativas ainda sem classificação (de qualquer dia)."""
+    return _ler_todas("vagas", "*", lambda q: q.is_("classificacao_ia", "null"))
+
+
+def marcar_classificacao(urls, classificacao):
+    """Grava a classificação em vagas.classificacao_ia (em lotes)."""
+    urls = list(urls)
+    sb = get_supabase()
+    for i in range(0, len(urls), 100):
+        sb.table("vagas").update({"classificacao_ia": classificacao}).in_("url_vaga", urls[i:i + 100]).execute()
+
+
 def processar_funil():
     print("🔄 Iniciando processamento do Funil Inteligente...")
-
     criar_banco_filtrado()
 
-    # Ler todas as vagas coletadas HOJE
-    vagas = ler_vagas_do_dia()
-
+    vagas = ler_vagas_pendentes()
     if not vagas:
-        print("✅ Nenhuma vaga coletada hoje para processar!")
+        print("✅ Nenhuma vaga pendente de classificação. Funil ignorado.")
         return
+    print(f"📊 {len(vagas)} vagas sem classificação")
 
-    print(f"📊 {len(vagas)} vagas coletadas HOJE")
+    # Vagas que já estão em vagas_filtradas (classificadas antes desta coluna existir):
+    # só copia a classificação, sem chamar a IA.
+    ja_filtradas = {v["url_vaga"]: v["classificacao_funil"]
+                    for v in _ler_todas("vagas_filtradas", "url_vaga,classificacao_funil")}
+    herdadas = {}
+    for v in vagas:
+        if v["url_vaga"] in ja_filtradas:
+            herdadas.setdefault(ja_filtradas[v["url_vaga"]], []).append(v["url_vaga"])
+    for classificacao, urls in herdadas.items():
+        marcar_classificacao(urls, classificacao)
+    vagas = [v for v in vagas if v["url_vaga"] not in ja_filtradas]
+    print(f"♻️  {sum(len(u) for u in herdadas.values())} já estavam em vagas_filtradas (classificação copiada)")
+    print(f"🆕 {len(vagas)} vagas para classificar")
 
-    # Filtrar vagas que já foram classificadas (evita re-chamar a IA em execuções repetidas)
-    sb = get_supabase()
-    res_filtradas = sb.table("vagas_filtradas").select("url_vaga").execute()
-    urls_ja_classificadas = {v["url_vaga"] for v in res_filtradas.data}
+    aprovadas, reprovadas, duvidas = [], [], []
+    for vaga in vagas:
+        tipo = filtrar_por_palavras_chave(vaga["titulo"])
+        (aprovadas if tipo == "tech" else reprovadas if tipo == "non-tech" else duvidas).append(vaga)
 
-    vagas_novas = [v for v in vagas if v["url_vaga"] not in urls_ja_classificadas]
-
-    if not vagas_novas:
-        print("✅ Todas as vagas de hoje já foram classificadas. Funil ignorado.")
-        return
-
-    print(f"🆕 {len(vagas_novas)} vagas novas para classificar ({len(vagas) - len(vagas_novas)} já classificadas)")
-
-    # Separar por tipo
-    aprovadas_direto = []
-    reprovadas_direto = []
-    duvidas = []
-
-    for vaga in vagas_novas:
-        titulo = vaga["titulo"]
-        tipo = filtrar_por_palavras_chave(titulo)
-
-        if tipo == 'tech':
-            aprovadas_direto.append(vaga)
-        elif tipo == 'non-tech':
-            reprovadas_direto.append(vaga)
-        else:  # duvida
-            duvidas.append(vaga)
-
-    print(f"✅ Aprovadas direto (palavras-chave): {len(aprovadas_direto)}")
-    print(f"❌ Reprovadas direto (palavras-chave): {len(reprovadas_direto)}")
+    print(f"✅ Aprovadas direto (palavras-chave): {len(aprovadas)}")
+    print(f"❌ Reprovadas direto (palavras-chave): {len(reprovadas)}")
     print(f"❓ Enviando para IA: {len(duvidas)}")
-    
-    # Salvar aprovadas direto com marcação "tech funil"
-    for vaga in aprovadas_direto:
-        salvar_vaga_filtrada(None, vaga, 'tech funil')
-    
-    # Processar dúvidas em lotes
-    if duvidas:
-        # Agrupar em lotes de 20
-        batch_size = 20
-        for i in range(0, len(duvidas), batch_size):
-            batch_vagas = duvidas[i:i+batch_size]
-            
-            # Preparar títulos com IDs para a IA
-            titulos_com_ids = [(vaga["id"], vaga["titulo"]) for vaga in batch_vagas]
-            
-            print(f"\n🤖 Processando lote {i//batch_size + 1} ({len(batch_vagas)} vagas)...")
-            resultado_ia = classificar_com_gemini(titulos_com_ids)
-            
-            # Salvar resultados
-            for vaga in batch_vagas:
-                titulo = vaga["titulo"]
-                if resultado_ia.get(titulo, False):
-                    classificacao = 'tech IA'
-                    salvar_vaga_filtrada(None, vaga, classificacao)
-                    print(f"✅ Tech (IA): {titulo}")
-                else:
-                    classificacao = 'non-tech'
-                    print(f"❌ Non-Tech (IA): {titulo}")
-    
+
+    for vaga in aprovadas:
+        salvar_vaga_filtrada(None, vaga, "tech funil")
+    marcar_classificacao([v["url_vaga"] for v in aprovadas], "tech funil")
+    marcar_classificacao([v["url_vaga"] for v in reprovadas], "non-tech funil")
+
+    pendentes_ia = 0
+    for i in range(0, len(duvidas), 20):
+        lote = duvidas[i:i + 20]
+        print(f"\n🤖 Processando lote {i // 20 + 1} ({len(lote)} vagas)...")
+        resultado_ia = classificar_com_gemini([(v["id"], v["titulo"]) for v in lote])
+        if not resultado_ia:
+            pendentes_ia += len(lote)
+            print("⏭️  Lote sem resposta da IA — fica sem classificação e volta no próximo ciclo.")
+            continue
+
+        tech, non_tech = [], []
+        for vaga in lote:
+            titulo = vaga["titulo"]
+            if resultado_ia.get(titulo, resultado_ia.get(titulo.strip(), False)):
+                salvar_vaga_filtrada(None, vaga, "tech IA")
+                tech.append(vaga["url_vaga"])
+                print(f"✅ Tech (IA): {titulo}")
+            else:
+                non_tech.append(vaga["url_vaga"])
+                print(f"❌ Non-Tech (IA): {titulo}")
+        marcar_classificacao(tech, "tech IA")
+        marcar_classificacao(non_tech, "non-tech IA")
+
+    if pendentes_ia:
+        print(f"\n⚠️ {pendentes_ia} vagas ficaram sem classificação (IA indisponível) — serão tentadas no próximo ciclo.")
     print(f"\n🎉 Funil Inteligente concluído!")
+
 
 if __name__ == "__main__":
     processar_funil()
