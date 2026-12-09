@@ -14,7 +14,14 @@ def raspar():
     """BASF (SuccessFactors CSB, site América do Sul) — Brasil na fonte; região de Campinas + tech."""
     print(f"Iniciando scraper da BASF via API SuccessFactors ({BASE}, Brasil)")
     try:
-        jobs = successfactors_csb_vagas(BASE, locale="pt_BR", facet_filters={"jobLocationCountry": ["Brasil"]})
+        # O CSB só lista as vagas publicadas no idioma pedido: em pt_BR vêm ~60% das vagas do Brasil.
+        # Busca em pt_BR e en_US e junta pelo id (a versão pt_BR tem prioridade, mantendo a URL estável).
+        jobs, ids = [], set()
+        for locale, pais in (("pt_BR", "Brasil"), ("en_US", "Brazil")):
+            for job in successfactors_csb_vagas(BASE, locale=locale, facet_filters={"jobLocationCountry": [pais]}):
+                if job.get("id") not in ids:
+                    ids.add(job.get("id"))
+                    jobs.append(job)
     except Exception as e:
         print(f"❌ Erro ao buscar vagas da BASF: {e}")
         return []

@@ -149,7 +149,7 @@ Todos via `requests` (sem Playwright), helpers em `src/scrapers/_ats.py`. Result
 | Syngenta | SmartRecruiters `SyngentaGroup`, br | RMC + tech | 0 |
 | DHL | Phenom `/widgets` (keywords=Campinas) | RMC + (category IT ou tech) | 4 |
 | Merck | Phenom `/widgets` | RMC + tech | 0 |
-| BASF | SuccessFactors CSB `red_SA`, Brasil | RMC + tech, sem banco de talentos | 0 |
+| BASF | SuccessFactors CSB `red_SA`, Brasil (pt_BR + en_US) | RMC + tech, sem banco de talentos | 0 |
 | Nestlé | SuccessFactors clássico, busca por cidade | RMC + tech | 0 |
 | Unilever | Radancy (Campinas/Valinhos/Indaiatuba/Vinhedo, 2 págs) | RMC + tech | 0 |
 | Synopsys | Radancy "Brazil" (2 págs) | RMC ou remoto BR | 0 |
@@ -324,8 +324,6 @@ Os que costumam dar 0 estão em `SCRAPERS_SEM_ALERTA` (não disparam o e-mail de
 
 ---
 
-## PENDENTES (do PDF, ainda não mapeados)
-UPS, Magazine Luiza, Raízen, International Paper, Tetra Pak, White Martins (Linde), DuPont, Pirelli, Aché (portal certo),
-EMS, Cargill (SuccessFactors — `careers.cargill.com`), NTT Data, Atos/Eviden, Mercedes-Benz (`jobs.mercedes-benz.com`), FedEx (filtro).
-Já sabidos: Itaú, ClearSale, Movile, Sofist, Icaro (Gupy), Syngenta, Serasa (SmartRecruiters), HP, Bayer, Broadcom, Cadence, Santander (Workday),
-Merck, DHL (Phenom), Nestlé, BASF (SuccessFactors), Unilever, Synopsys (Radancy), PepsiCo (Jibe API), Suzano, Assertiva, Eurofarma (Gupy).
+## PENDENTES (do PDF)
+➡️ Mapeados em **`data/mapeamento-sites-vagas-parte2.md`** (2026-12-09): Agibank, EMS, FedEx, White Martins, Raízen, Tetra Pak,
+NTT Data, Aché, Sofist, Magalu, Cargill, DuPont, International Paper, Atos, UPS, Mercedes-Benz, Pirelli, Movile.

@@ -12,6 +12,7 @@ import json
 import re
 
 import requests
+import requests.adapters
 
 from config.settings import SCRAPER_CONFIG
 
@@ -44,10 +45,28 @@ def modelo_trabalho(valor, padrao="Não informado"):
 _NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 
 
+class _GupyUnderscoreAdapter(requests.adapters.HTTPAdapter):
+    """Verifica o certificado TLS contra `nome_cert` (ver gupy_vagas)."""
+
+    def __init__(self, nome_cert, **kwargs):
+        self.nome_cert = nome_cert
+        super().__init__(**kwargs)
+
+    def init_poolmanager(self, *args, **kwargs):
+        kwargs["assert_hostname"] = self.nome_cert
+        super().init_poolmanager(*args, **kwargs)
+
+
 def gupy_vagas(subdominio):
     """Retorna a lista crua de vagas de https://<subdominio>.gupy.io/ (todas, sem paginação)."""
     url = f"https://{subdominio}.gupy.io/"
-    resp = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+    sessao = requests.Session()
+    if "_" in subdominio:
+        # Ex.: mercedes-benz_cars.gupy.io. O certificado *.gupy.io é válido, mas o `ssl` do Python
+        # recusa casar wildcard com '_' no nome (o navegador aceita). A cadeia do certificado continua
+        # sendo verificada normalmente; só o nome comparado vira um equivalente sem '_'.
+        sessao.mount(url, _GupyUnderscoreAdapter(f"{subdominio.replace('_', '-')}.gupy.io"))
+    resp = sessao.get(url, headers=HEADERS, timeout=TIMEOUT)
     resp.raise_for_status()
     m = _NEXT_DATA.search(resp.text)
     if not m:
@@ -425,3 +444,102 @@ def radancy_vagas(base_url, termo, max_paginas=3):
         if not itens or pagina >= min(total_paginas, max_paginas):
             return vagas
         pagina += 1
+
+
+# --------------------------------------------------------------------------
+# Radancy com faceta de local (quando a palavra-chave na URL não filtra, ex.: Cargill)
+# --------------------------------------------------------------------------
+def radancy_facet_vagas(base_url, facet_id, facet_type, facet_nome, por_pagina=100, max_paginas=5):
+    """
+    Busca AJAX do Radancy (GET <base>/search-jobs/results) com UMA faceta aplicada
+    (ex.: país Brazil = facet_type 2). Os ids são GeoNames, estáveis. Retorna [(titulo, local, url)].
+    Para achar o id: no site, inspecionar input.filter-checkbox[data-display="Brazil"] (data-id / data-facet-type).
+    """
+    from bs4 import BeautifulSoup
+
+    dominio = re.match(r"https?://[^/]+", base_url).group(0)
+    vagas, pagina = [], 1
+    while True:
+        params = {
+            "ActiveFacetID": facet_id, "CurrentPage": pagina, "RecordsPerPage": por_pagina, "Distance": 50,
+            "RadiusUnitType": 0, "Keywords": "", "Location": "", "ShowRadius": "False", "IsPagination": "True",
+            "FacetType": 0, "SortCriteria": 0, "SortDirection": 0, "SearchType": 5,
+            "SearchResultsModuleName": "Search Results", "SearchFiltersModuleName": "Search Filters",
+            "FacetFilters[0].ID": facet_id, "FacetFilters[0].FacetType": facet_type,
+            "FacetFilters[0].Display": facet_nome, "FacetFilters[0].IsApplied": "true", "FacetFilters[0].FieldName": "",
+        }
+        resp = requests.get(f"{base_url}/search-jobs/results", params=params, timeout=TIMEOUT,
+                            headers={**HEADERS, "X-Requested-With": "XMLHttpRequest", "Accept": "application/json"})
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.json().get("results") or "", "html.parser")
+        itens = soup.select("#search-results-list li")
+        for li in itens:
+            a = li.select_one("a[href*='/job/']")
+            if not a:
+                continue
+            titulo = (li.select_one("h2, h3") or a).get_text(" ", strip=True)
+            local = li.select_one(".job-location, .job-info, .job-location-search")
+            href = a.get("href", "")
+            vagas.append((titulo, local.get_text(" ", strip=True) if local else "",
+                          href if href.startswith("http") else f"{dominio}{href}"))
+        caixa = soup.select_one("#search-results")
+        total_paginas = int((caixa.get("data-total-pages") if caixa else None) or 1)
+        if not itens or pagina >= min(total_paginas, max_paginas):
+            return vagas
+        pagina += 1
+
+
+# --------------------------------------------------------------------------
+# izirh (ATS brasileiro; ex.: gruponc.izirh.io = Grupo EMS)
+# --------------------------------------------------------------------------
+def izirh_vagas(subdominio):
+    """
+    1) GET  izi-api-v2 .../api/subdomains/<subdominio>  -> tenantId
+    2) POST izi-api .../api/sertec-ms-candidates {command: get_available_vacancies} (paginando por offset)
+    Retorna result.data[] (id, name, city, state, workModel.name, ...). URL pública: https://<subdominio>/vagas/<id>
+    """
+    cab = {**HEADERS, "Accept": "application/json", "Content-Type": "application/json",
+           "Origin": f"https://{subdominio}", "Referer": f"https://{subdominio}/"}
+    resp = requests.get(f"https://izi-api-v2.izirh.io/api/subdomains/{subdominio}", headers=cab, timeout=TIMEOUT)
+    resp.raise_for_status()
+    tenant = resp.json().get("tenantId")
+    if not tenant:
+        raise RuntimeError(f"tenantId não encontrado para {subdominio}")
+    vagas, offset = [], 0
+    while True:
+        corpo = {"command": "get_available_vacancies",
+                 "payload": {"subdomain": subdominio, "companyId": tenant, "offset": offset,
+                             "orderBy": {"name": "name", "order": "asc"}}}
+        resp = requests.post("https://izi-api.izirh.io/api/sertec-ms-candidates", json=corpo, headers=cab, timeout=TIMEOUT)
+        resp.raise_for_status()
+        res = resp.json().get("result") or {}
+        lote = res.get("data") or []
+        vagas.extend(lote)
+        offset += len(lote)
+        if not lote or offset >= (res.get("vacanciesNumber") or 0):
+            return vagas
+
+
+# --------------------------------------------------------------------------
+# VAGAS.com — "trabalhe conosco" (HTML server-side; ex.: trabalheconosco.vagas.com.br/white-martins)
+# --------------------------------------------------------------------------
+def vagascom_vagas(slug, max_paginas=20):
+    """Retorna [(titulo, local, url)] de https://trabalheconosco.vagas.com.br/<slug>/oportunidades?pagina=N."""
+    base = "https://trabalheconosco.vagas.com.br"
+    vagas, vistas = [], set()
+    for pagina in range(1, max_paginas + 1):
+        soup = get_html(f"{base}/{slug}/oportunidades", params={"pagina": pagina})
+        novos = 0
+        for a in soup.select(f"a[href*='/{slug}/oportunidade/']"):
+            url = f"{base}{a['href']}" if a["href"].startswith("/") else a["href"]
+            if url in vistas:
+                continue
+            vistas.add(url)
+            novos += 1
+            linhas = [l.strip() for l in a.get_text("\n", strip=True).split("\n") if l.strip()]
+            titulo = linhas[0] if linhas else ""
+            local = next((l for l in linhas[1:] if re.fullmatch(r"[^,()]+, [A-Z]{2}", l)), "")
+            vagas.append((titulo, local, url))
+        if not novos or not soup.select_one(f"a[href*='pagina={pagina + 1}']"):
+            return vagas
+    return vagas

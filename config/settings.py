@@ -74,6 +74,20 @@ EMPRESA_URLS = {
     "Itau": "https://vemproitau.gupy.io/",
     "Eurofarma": "https://eurofarma.gupy.io/",
     "Suzano": "https://suzano.gupy.io/",
+    # --- Empresas do PDF, parte 2 (2026-12-09) ---
+    "Agibank": "https://job-boards.greenhouse.io/agibank",
+    "Ems": "https://gruponc.izirh.io/",
+    "Fedex": "https://fedex.wd1.myworkdayjobs.com/FXE-LAC_External_Career_Site",
+    "Whitemartins": "https://trabalheconosco.vagas.com.br/white-martins/oportunidades",
+    "Raizen": "https://genteraizen.gupy.io/",
+    "Ache": "https://vagasache.gupy.io/",
+    "Sofist": "https://vemprasofist.gupy.io/",
+    "Tetrapak": "https://jobs.tetrapak.com/search/",
+    "Nttdata": "https://careers.nttdata.com/global/en/search-results?keywords=Brazil",
+    "Cargill": "https://careers.cargill.com/en/search-jobs",
+    "Ups": "https://www.jobs-ups.com/ccsa/pt/search-results?location=Brazil",
+    "Mercedes": "https://mercedes-benz_cars.gupy.io/",
+    "Pirelli": "https://prl-prd-pc.lg.com.br/Vagas/c/1D46EB9C-4170-4223-93B5-6A968E76A7EA/p/trabalheconosco/pt-BR/Busca/Vagas",
 }
 
 # Lista de scrapers ativos
@@ -124,6 +138,20 @@ SCRAPERS_ATIVOS = [
     ("Itau", "Itaú Unibanco"),
     ("Eurofarma", "Eurofarma"),
     ("Suzano", "Suzano"),
+    # --- Empresas do PDF, parte 2 (2026-12-09) ---
+    ("Agibank", "Agibank"),
+    ("Ems", "EMS"),
+    ("Fedex", "FedEx"),
+    ("Whitemartins", "White Martins"),
+    ("Raizen", "Raízen"),
+    ("Ache", "Aché"),
+    ("Sofist", "Sofist"),
+    ("Tetrapak", "Tetra Pak"),
+    ("Nttdata", "NTT Data"),
+    ("Cargill", "Cargill"),
+    ("Ups", "UPS"),
+    ("Pirelli", "Pirelli"),
+    ("Mercedes", "Mercedes-Benz"),
 ]
 
 # Scrapers em que "0 vagas" é o normal (empresa grande não-tech, ou quase sem vaga na RMC):
@@ -132,6 +160,7 @@ SCRAPERS_ATIVOS = [
 SCRAPERS_SEM_ALERTA = {
     "Cadence", "Hp", "Broadcom", "Santander", "Bayer", "Syngenta", "Merck", "Basf", "Nestle",
     "Unilever", "Synopsys", "Pepsico", "Assertiva", "Clearsale", "Icarotech", "Itau", "Eurofarma", "Suzano",
+    "Ems", "Fedex", "Whitemartins", "Raizen", "Ache", "Sofist", "Tetrapak", "Nttdata", "Cargill", "Ups", "Pirelli", "Mercedes",
 }
 
 # Configuração da Gemini API

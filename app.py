@@ -25,6 +25,7 @@ from src.scrapers import Toyota
 from src.scrapers import Tresm
 from src.scrapers import Cnhindustrial
 from src.scrapers import (Cadence, Hp, Broadcom, Santander, Bayer, Serasa, Syngenta, Dhl, Merck, Basf, Nestle, Unilever, Synopsys, Pepsico, Assertiva, Clearsale, Icarotech, Itau, Eurofarma, Suzano)
+from src.scrapers import (Agibank, Ems, Fedex, Whitemartins, Raizen, Ache, Sofist, Tetrapak, Nttdata, Cargill, Ups, Pirelli, Mercedes)
 from config.settings import SCRAPERS_ATIVOS, SCRAPERS_SEM_ALERTA, EMPRESA_URLS, ENV
 
 
@@ -75,6 +76,19 @@ SCRAPERS_MAP = {
     "Itau": Itau,
     "Eurofarma": Eurofarma,
     "Suzano": Suzano,
+    "Agibank": Agibank,
+    "Ems": Ems,
+    "Fedex": Fedex,
+    "Whitemartins": Whitemartins,
+    "Raizen": Raizen,
+    "Ache": Ache,
+    "Sofist": Sofist,
+    "Tetrapak": Tetrapak,
+    "Nttdata": Nttdata,
+    "Cargill": Cargill,
+    "Ups": Ups,
+    "Pirelli": Pirelli,
+    "Mercedes": Mercedes,
 }
 
 def _url_empresa(modulo_key: str) -> str:

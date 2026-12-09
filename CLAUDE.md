@@ -67,7 +67,8 @@ def raspar() -> list[dict]:
 
 Scrapers read the ATS's own JSON API (or server-rendered HTML) with `requests` — **no Playwright**, except `Huawei.py`.
 Shared helpers live in `src/scrapers/_ats.py`: `raspar_gupy` (`__NEXT_DATA__`), `raspar_workday` (API `/wday/cxs/...`, facets resolved by name),
-`smartrecruiters_vagas`, `greenhouse_vagas`, `successfactors_csb_vagas`, `phenom_vagas`, `radancy_vagas`, `get_html`,
+`smartrecruiters_vagas`, `greenhouse_vagas`, `successfactors_csb_vagas` (⚠️ results depend on `locale`), `phenom_vagas`,
+`radancy_vagas` / `radancy_facet_vagas`, `izirh_vagas`, `vagascom_vagas`, `get_html`,
 `modelo_trabalho`, `slugify`, and the filters `eh_rmc` (Campinas metro cities) / `eh_tech` (tech terms in title/area).
 Big non-tech companies (banks, pharma, consumer goods, logistics) must pass `eh_rmc` **and** `eh_tech` so the Gemini funnel
 isn't flooded; tech companies take every RMC job (plus remote-Brazil where noted).
