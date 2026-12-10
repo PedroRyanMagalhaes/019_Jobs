@@ -380,6 +380,35 @@ def eh_rmc(texto):
     return bool(CIDADES_RMC.search(texto or ""))
 
 
+# Região estendida (decisão de 2026-12-09): RMC + Jundiaí, Sorocaba e Piracicaba — cidades perto de Campinas
+# que também evitam ir para a capital. Atibaia ficou de fora. Usada só pelos scrapers novos (os antigos seguem em eh_rmc).
+CIDADES_PERTO = re.compile(r"jundia[ií]|sorocaba|piracicaba", re.I)
+
+
+def eh_regiao(texto):
+    return eh_rmc(texto) or bool(CIDADES_PERTO.search(texto or ""))
+
+
+def eh_banco_talentos(titulo):
+    t = (titulo or "").lower()
+    return any(x in t for x in ("banco de talentos", "radar de talentos", "talent pool", "talent community"))
+
+
+def regra_gupy(empresa_tech):
+    """
+    Regra padrão dos scrapers Gupy novos: região estendida ou remota, sem banco de talentos.
+    empresa_tech=True  -> aceita qualquer área (empresa de tecnologia/P&D)
+    empresa_tech=False -> só vagas com termo de tecnologia no título/área (eh_tech)
+    """
+    def aceitar(job):
+        if eh_banco_talentos(job.get("title")):
+            return False
+        if not (eh_regiao(gupy_cidade(job)) or gupy_tipo(job) == "remote"):
+            return False
+        return empresa_tech or eh_tech(job.get("title"), job.get("department"))
+    return aceitar
+
+
 def eh_tech(*textos):
     return bool(TERMOS_TECH.search(" ".join(t for t in textos if t)))
 
@@ -543,3 +572,119 @@ def vagascom_vagas(slug, max_paginas=20):
         if not novos or not soup.select_one(f"a[href*='pagina={pagina + 1}']"):
             return vagas
     return vagas
+
+
+# --------------------------------------------------------------------------
+# Avature (ex.: jobs.siemens.com, kyndryl.avature.net) — feed RSS + página de detalhe
+# --------------------------------------------------------------------------
+def avature_feed(base_url, termo):
+    """
+    Feed RSS da busca por palavra-chave: <base>/SearchJobs/<termo>/feed/ -> [(titulo, id_vaga)].
+    ⚠️ O feed devolve no máximo 20 itens e não pagina: usar termos específicos (cidade) e conferir o local no detalhe.
+    """
+    import xml.etree.ElementTree as ET
+    from urllib.parse import quote
+
+    resp = requests.get(f"{base_url}/SearchJobs/{quote(termo)}/feed/", headers=HEADERS, timeout=TIMEOUT)
+    resp.raise_for_status()
+    itens = []
+    for item in ET.fromstring(resp.content).iter("item"):
+        link = (item.findtext("link") or "").strip()
+        m = re.search(r"/JobDetail/(?:[^/]+/)?(\d+)/?$", link)
+        if m:
+            itens.append(((item.findtext("title") or "").strip(), m.group(1)))
+    if len(itens) >= 20:
+        print(f"    ⚠️ Feed Avature com 20 itens para '{termo}' (limite do feed) — pode haver vagas cortadas")
+    return itens
+
+
+def avature_detalhe(base_url, id_vaga):
+    """Campos da página da vaga ({'Location': ..., 'Remote type': ...}) e a URL canônica <base>/JobDetail/<id>."""
+    url = f"{base_url}/JobDetail/{id_vaga}"
+    soup = get_html(url)
+    campos = {}
+    for rotulo in soup.select(".article__content__view__field__label"):
+        valor = rotulo.find_next_sibling()
+        if valor:
+            campos[rotulo.get_text(strip=True)] = valor.get_text(" ", strip=True)
+    return url, campos
+
+
+# --------------------------------------------------------------------------
+# Eightfold (ex.: jobs.eaton.com -> eaton.eightfold.ai) — API /api/pcsx/search
+# --------------------------------------------------------------------------
+def eightfold_vagas(host, domain, location):
+    """Todas as posições da busca por local (paginando pelo 'start'). Precisa do cookie da página /careers."""
+    sessao = requests.Session()
+    cab = {**HEADERS, "Accept": "application/json"}
+    sessao.get(f"https://{host}/careers", headers=HEADERS, timeout=TIMEOUT)
+    vagas, inicio = [], 0
+    while True:
+        resp = sessao.get(f"https://{host}/api/pcsx/search", headers=cab, timeout=TIMEOUT,
+                          params={"domain": domain, "query": "", "location": location, "start": inicio,
+                                  "sort_by": "relevance"})
+        resp.raise_for_status()
+        dados = resp.json().get("data") or {}
+        lote = dados.get("positions") or []
+        vagas.extend(lote)
+        inicio += len(lote)
+        if not lote or inicio >= (dados.get("count") or 0) or inicio >= 1000:
+            return vagas
+
+
+# --------------------------------------------------------------------------
+# SAP SuccessFactors "clássico" (RMK: careers.ey.com, careers.mahle.com) — HTML server-side
+# --------------------------------------------------------------------------
+def successfactors_rmk_vagas(base_url, params, max_paginas=20):
+    """
+    GET <base>/search/?<params>&startrow=N, lendo tr.data-row. Retorna [(titulo, local, url)].
+    Pagina pelo número de linhas devolvidas até não vir vaga nova.
+    """
+    dominio = re.match(r"https?://[^/]+", base_url).group(0)
+    vagas, vistas, inicio = [], set(), 0
+    for _ in range(max_paginas):
+        soup = get_html(f"{base_url}/search/", params={"q": "", **params, "startrow": inicio})
+        linhas = soup.select("tr.data-row")
+        novas = 0
+        for tr in linhas:
+            a = tr.select_one("a.jobTitle-link")
+            if not a:
+                continue
+            href = a.get("href", "")
+            url = href if href.startswith("http") else f"{dominio}{href}"
+            if url in vistas:
+                continue
+            vistas.add(url)
+            novas += 1
+            local = tr.select_one("span.jobLocation")
+            vagas.append((a.get_text(" ", strip=True), local.get_text(" ", strip=True) if local else "", url))
+        if not novas:
+            break
+        inicio += len(linhas)
+    return vagas
+
+
+# --------------------------------------------------------------------------
+# Recruitee (ex.: cpqd.recruitee.com) e inhire (ex.: matera.inhire.app) — APIs públicas
+# --------------------------------------------------------------------------
+def recruitee_vagas(subdominio):
+    resp = requests.get(f"https://{subdominio}.recruitee.com/api/offers/", headers=HEADERS, timeout=TIMEOUT)
+    resp.raise_for_status()
+    return resp.json().get("offers") or []
+
+
+def inhire_vagas(tenant):
+    resp = requests.get("https://api.inhire.app/job-posts/public/pages", timeout=TIMEOUT,
+                        headers={**HEADERS, "Accept": "application/json", "X-Tenant": tenant})
+    resp.raise_for_status()
+    return resp.json().get("jobsPage") or []
+
+
+def avature_modelo(modo, titulo=""):
+    """'Fully remote' / 'Partially remote' / 'Hybrid (Remote/Office)' / 'In person' -> modelo do projeto."""
+    m = (modo or "").lower()
+    if "hybrid" in m or "partially" in m:
+        return "Híbrido"
+    if "remote" in m or "remot" in (titulo or "").lower():
+        return "Remoto"
+    return "Presencial"

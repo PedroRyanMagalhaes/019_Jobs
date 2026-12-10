@@ -26,6 +26,7 @@ from src.scrapers import Tresm
 from src.scrapers import Cnhindustrial
 from src.scrapers import (Cadence, Hp, Broadcom, Santander, Bayer, Serasa, Syngenta, Dhl, Merck, Basf, Nestle, Unilever, Synopsys, Pepsico, Assertiva, Clearsale, Icarotech, Itau, Eurofarma, Suzano)
 from src.scrapers import (Agibank, Ems, Fedex, Whitemartins, Raizen, Ache, Sofist, Tetrapak, Nttdata, Cargill, Ups, Pirelli, Mercedes)
+from src.scrapers import (Eaton, Kyndryl, Cpqd, Cnpem, Siemens, Caterpillar, Matera, Thomsonreuters, Pwc, Ey, Mahle, Flex, Sidi, Padtec, Stefanini, Montreal, Topaz, Hitss, Arcor, Elgin, Stine, Michelin)
 from config.settings import SCRAPERS_ATIVOS, SCRAPERS_SEM_ALERTA, EMPRESA_URLS, ENV
 
 
@@ -89,6 +90,28 @@ SCRAPERS_MAP = {
     "Ups": Ups,
     "Pirelli": Pirelli,
     "Mercedes": Mercedes,
+    "Eaton": Eaton,
+    "Kyndryl": Kyndryl,
+    "Cpqd": Cpqd,
+    "Cnpem": Cnpem,
+    "Siemens": Siemens,
+    "Caterpillar": Caterpillar,
+    "Matera": Matera,
+    "Thomsonreuters": Thomsonreuters,
+    "Pwc": Pwc,
+    "Ey": Ey,
+    "Mahle": Mahle,
+    "Flex": Flex,
+    "Sidi": Sidi,
+    "Padtec": Padtec,
+    "Stefanini": Stefanini,
+    "Montreal": Montreal,
+    "Topaz": Topaz,
+    "Hitss": Hitss,
+    "Arcor": Arcor,
+    "Elgin": Elgin,
+    "Stine": Stine,
+    "Michelin": Michelin,
 }
 
 def _url_empresa(modulo_key: str) -> str:

@@ -88,6 +88,29 @@ EMPRESA_URLS = {
     "Ups": "https://www.jobs-ups.com/ccsa/pt/search-results?location=Brazil",
     "Mercedes": "https://mercedes-benz_cars.gupy.io/",
     "Pirelli": "https://prl-prd-pc.lg.com.br/Vagas/c/1D46EB9C-4170-4223-93B5-6A968E76A7EA/p/trabalheconosco/pt-BR/Busca/Vagas",
+    # --- Levantamento de empresas novas (data/levantamento-novas-empresas.md, 2026-12-09) ---
+    "Eaton": "https://jobs.eaton.com/",
+    "Kyndryl": "https://kyndryl.avature.net/en_US/careersmarketplace/SearchJobs/Hortolandia",
+    "Cpqd": "https://cpqd.recruitee.com/",
+    "Cnpem": "https://cnpem.gupy.io/",
+    "Siemens": "https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Jundiai",
+    "Caterpillar": "https://cat.wd5.myworkdayjobs.com/CaterpillarCareers",
+    "Matera": "https://matera.inhire.app/vagas",
+    "Thomsonreuters": "https://thomsonreuters.wd5.myworkdayjobs.com/External_Career_Site",
+    "Pwc": "https://pwc.wd3.myworkdayjobs.com/Global_Experienced_Careers",
+    "Ey": "https://careers.ey.com/ey/search/?q=&locationsearch=Campinas",
+    "Mahle": "https://careers.mahle.com/?optionsFacetsDD_country=BR&locale=pt_BR",
+    "Flex": "https://flextronics.wd1.myworkdayjobs.com/Careers",
+    "Sidi": "https://sidi.gupy.io/",
+    "Padtec": "https://padtec.gupy.io/",
+    "Stefanini": "https://stefanini.gupy.io/",
+    "Montreal": "https://montreal.gupy.io/",
+    "Topaz": "https://topazbrasil.gupy.io/",
+    "Hitss": "https://globalhitss.gupy.io/",
+    "Arcor": "https://arcor.gupy.io/",
+    "Elgin": "https://sejaelgin.gupy.io/",
+    "Stine": "https://stinesementes.gupy.io/",
+    "Michelin": "https://michelinconnectedfleet.gupy.io/",
 }
 
 # Lista de scrapers ativos
@@ -152,16 +175,37 @@ SCRAPERS_ATIVOS = [
     ("Ups", "UPS"),
     ("Pirelli", "Pirelli"),
     ("Mercedes", "Mercedes-Benz"),
+    # --- Levantamento de empresas novas (2026-12-09) ---
+    ("Eaton", "Eaton"),
+    ("Kyndryl", "Kyndryl"),
+    ("Cpqd", "CPqD"),
+    ("Cnpem", "CNPEM"),
+    ("Siemens", "Siemens"),
+    ("Caterpillar", "Caterpillar"),
+    ("Matera", "Matera"),
+    ("Thomsonreuters", "Thomson Reuters"),
+    ("Pwc", "PwC"),
+    ("Ey", "EY"),
+    ("Mahle", "Mahle"),
+    ("Flex", "Flex"),
+    ("Sidi", "SiDi"),
+    ("Padtec", "Padtec"),
+    ("Stefanini", "Stefanini"),
+    ("Montreal", "Montreal"),
+    ("Topaz", "Topaz"),
+    ("Hitss", "Hitss"),
+    ("Arcor", "Arcor"),
+    ("Elgin", "Elgin"),
+    ("Stine", "Stine Sementes"),
+    ("Michelin", "Michelin Connected Fleet"),
 ]
 
 # Scrapers em que "0 vagas" é o normal (empresa grande não-tech, ou quase sem vaga na RMC):
 # não entram no e-mail de alerta de scrapers vazios, senão o alerta vira ruído diário.
 # ⚠️ Contrapartida: se um destes quebrar, o alerta não avisa — conferir o log de vez em quando.
-SCRAPERS_SEM_ALERTA = {
-    "Cadence", "Hp", "Broadcom", "Santander", "Bayer", "Syngenta", "Merck", "Basf", "Nestle",
-    "Unilever", "Synopsys", "Pepsico", "Assertiva", "Clearsale", "Icarotech", "Itau", "Eurofarma", "Suzano",
-    "Ems", "Fedex", "Whitemartins", "Raizen", "Ache", "Sofist", "Tetrapak", "Nttdata", "Cargill", "Ups", "Pirelli", "Mercedes",
-}
+# Vazio de propósito: todo scraper que voltar com 0 vagas entra no e-mail de alerta.
+# Para silenciar uma empresa, adicione a chave dela aqui (ex.: "Cadence").
+SCRAPERS_SEM_ALERTA: set[str] = set()
 
 # Configuração da Gemini API
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "SUA_API_KEY_AQUI")  # Lê do arquivo .env

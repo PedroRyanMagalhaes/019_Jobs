@@ -68,8 +68,12 @@ def raspar() -> list[dict]:
 Scrapers read the ATS's own JSON API (or server-rendered HTML) with `requests` — **no Playwright**, except `Huawei.py`.
 Shared helpers live in `src/scrapers/_ats.py`: `raspar_gupy` (`__NEXT_DATA__`), `raspar_workday` (API `/wday/cxs/...`, facets resolved by name),
 `smartrecruiters_vagas`, `greenhouse_vagas`, `successfactors_csb_vagas` (⚠️ results depend on `locale`), `phenom_vagas`,
-`radancy_vagas` / `radancy_facet_vagas`, `izirh_vagas`, `vagascom_vagas`, `get_html`,
+`radancy_vagas` / `radancy_facet_vagas`, `izirh_vagas`, `vagascom_vagas`, `avature_feed` / `avature_detalhe` / `avature_modelo`,
+`eightfold_vagas`, `successfactors_rmk_vagas` (classic SF, HTML), `recruitee_vagas`, `inhire_vagas`, `get_html`,
 `modelo_trabalho`, `slugify`, and the filters `eh_rmc` (Campinas metro cities) / `eh_tech` (tech terms in title/area).
+Scrapers added on 2026-12-09 (`data/levantamento-novas-empresas.md`) use `eh_regiao` instead: RMC + Jundiaí, Sorocaba and
+Piracicaba (Atibaia deliberately excluded), accept remote-Brazil jobs, and skip talent pools (`eh_banco_talentos`);
+Gupy ones just call `regra_gupy(empresa_tech=...)`.
 Big non-tech companies (banks, pharma, consumer goods, logistics) must pass `eh_rmc` **and** `eh_tech` so the Gemini funnel
 isn't flooded; tech companies take every RMC job (plus remote-Brazil where noted).
 Rules for new scrapers: filter country/region **at the source** (never download worldwide jobs), keep the `url_vaga` format stable
@@ -77,7 +81,7 @@ Rules for new scrapers: filter country/region **at the source** (never download 
 
 `finalizar_ciclo_scraping(empresas_ok)` only removes stale jobs of companies whose scraper returned ≥1 job in this cycle —
 a broken scraper keeps its jobs (the "scrapers vazios" alert e-mail still fires, except for keys in
-`SCRAPERS_SEM_ALERTA` in `config/settings.py` — companies where 0 jobs is normal).
+`SCRAPERS_SEM_ALERTA` in `config/settings.py`, currently empty on purpose: every scraper with 0 jobs is reported).
 
 ### Smart funnel (`src/filtro_funil.py` + `src/database/processa_funil.py`)
 Three-stage classification:
