@@ -7,7 +7,7 @@ if __name__ == "__main__":
 
 import requests
 
-from src.scrapers._ats import HEADERS, TIMEOUT, log_vaga
+from src.scrapers._ats import somar_brutas, HEADERS, TIMEOUT, log_vaga
 
 API = "https://www-api.ibm.com/search/api/v2"
 
@@ -53,6 +53,8 @@ def raspar():
     except Exception as e:
         print(f"❌ Erro ao buscar vagas da IBM: {e}")
         return []
+
+    somar_brutas(len(jobs))
 
     print(f"{len(jobs)} vagas no Brasil. Aplicando filtro...")
     vagas = []

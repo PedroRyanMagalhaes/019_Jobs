@@ -7,35 +7,21 @@ if __name__ == "__main__":
 
 import requests
 
-from src.scrapers._ats import HEADERS, TIMEOUT, modelo_trabalho
+from src.scrapers._ats import HEADERS, TIMEOUT, eh_rmc, modelo_trabalho, somar_brutas
 
 # A Dell trocou o jobs.dell.com (Radancy) pelo Oracle Recruiting Cloud.
 BASE = "https://enterpriseplatform.dell.com"
 SITE = "CX_1001"
-RAIO_KM = 50  # mesmo raio da busca antiga (Hortolândia, 50 km → pega Campinas e região)
-
-
-def _location_id(nome):
-    """Descobre o id de local do Oracle pelo nome (ex.: 'Hortolandia')."""
-    resp = requests.get(
-        f"{BASE}/hcmRestApi/resources/latest/recruitingCESearchAutoSuggestions",
-        params={"expand": "all", "onlyData": "true", "finder": f"findByLoc;string={nome}", "limit": 20},
-        headers=HEADERS, timeout=TIMEOUT,
-    )
-    resp.raise_for_status()
-    for item in resp.json().get("items") or []:
-        if item.get("Country") == "Brazil" and (item.get("City") or "").upper() == nome.upper():
-            return item["Id"]
-    raise RuntimeError(f"Local '{nome}' não encontrado no Oracle da Dell")
+# Busca o Brasil inteiro (id do país no Oracle, o mesmo da URL ?locationId=300000000464831) e filtra a região aqui:
+# assim dá para distinguir "site sem vaga nenhuma" (scraper quebrado -> alerta) de "nenhuma na região".
+BRASIL_ID = "300000000464831"
 
 
 def raspar():
-    """Dell (Oracle Recruiting Cloud) — vagas num raio de 50 km de Hortolândia. API JSON pública."""
+    """Dell (Oracle Recruiting Cloud) — vagas do Brasil filtradas pela RMC (Hortolândia/Campinas). API JSON pública."""
     print(f"Iniciando scraper da Dell em {BASE}/hcmUI/CandidateExperience/en/sites/careers (via API)")
     try:
-        loc_id = _location_id("Hortolandia")
-        finder = (f"findReqs;siteNumber={SITE},limit=100,locationId={loc_id},"
-                  f"radius={RAIO_KM},radiusUnit=KM,sortBy=POSTING_DATES_DESC")
+        finder = f"findReqs;siteNumber={SITE},limit=200,locationId={BRASIL_ID},sortBy=POSTING_DATES_DESC"
         resp = requests.get(
             f"{BASE}/hcmRestApi/resources/latest/recruitingCEJobRequisitions",
             params={"onlyData": "true", "expand": "requisitionList", "finder": finder},
@@ -48,9 +34,13 @@ def raspar():
         return []
 
     reqs = item.get("requisitionList") or []
-    print(f"{item.get('TotalJobsCount', 0)} vagas num raio de {RAIO_KM} km de Hortolândia.")
+    somar_brutas(len(reqs))
+    print(f"{len(reqs)} vagas no Brasil. Aplicando filtro (RMC)...")
     vagas = []
     for r in reqs:
+        if not eh_rmc(r.get("PrimaryLocation")):
+            print(f"    ❌ Rejeitada (local não aceito: {r.get('PrimaryLocation')})")
+            continue
         vaga = {
             "empresa": "Dell",
             "titulo": (r.get("Title") or "").strip(),

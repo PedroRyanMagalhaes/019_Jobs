@@ -151,7 +151,7 @@ services:
         set -e
         mkdir -p /opt/airflow/{logs,dags,config}
         /entrypoint airflow version
-        # Pool com 1 slot: serializa os 25 scrapers para só 1 Chromium por vez.
+        # Pool com 1 slot: serializa os 80 scrapers para só 1 Chromium por vez.
         # Suba para 2 na UI (Admin > Pools) quando confirmar que há RAM sobrando.
         /entrypoint airflow pools set scrapers 1 "Scrapers Playwright - 1 Chromium por vez"
     environment:

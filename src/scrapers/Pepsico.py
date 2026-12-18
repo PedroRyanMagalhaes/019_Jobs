@@ -7,7 +7,7 @@ if __name__ == "__main__":
 
 import requests
 
-from src.scrapers._ats import HEADERS, TIMEOUT, eh_rmc, eh_tech, log_vaga
+from src.scrapers._ats import somar_brutas, HEADERS, TIMEOUT, eh_rmc, eh_tech, log_vaga
 
 API = "https://www.pepsicojobs.com/api/jobs"
 
@@ -30,6 +30,8 @@ def raspar():
     except Exception as e:
         print(f"❌ Erro ao buscar vagas da PepsiCo: {e}")
         return []
+
+    somar_brutas(len(jobs))
 
     print(f"{len(jobs)} vagas retornadas. Aplicando filtro...")
     vagas = []

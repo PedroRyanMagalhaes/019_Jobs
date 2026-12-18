@@ -5,7 +5,7 @@ if __name__ == "__main__":
     root_dir = Path(__file__).parent.parent.parent
     sys.path.insert(0, str(root_dir))
 
-from src.scrapers._ats import get_html, log_vaga
+from src.scrapers._ats import get_html, log_vaga, somar_brutas
 
 # Busca já filtrada (Brasil / São Paulo) — mesma URL do scraper antigo, paginando por jobOffset
 BUSCA = ("https://jobs.lenovo.com/en_US/careers/SearchJobs/?13036=%5B12016606%5D&13036_format=6621"
@@ -21,6 +21,7 @@ def raspar():
         while True:
             soup = get_html(BUSCA.format(offset=offset))
             itens = soup.select("article.article--result")
+            somar_brutas(len(itens))
             for item in itens:
                 link = item.select_one("h3 > a")
                 local_tag = item.select_one("div.article__header__text__subtitle > span")

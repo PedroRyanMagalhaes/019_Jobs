@@ -5,7 +5,7 @@ if __name__ == "__main__":
     root_dir = Path(__file__).parent.parent.parent
     sys.path.insert(0, str(root_dir))
 
-from src.scrapers._ats import avature_detalhe, avature_modelo, avature_feed, eh_banco_talentos, eh_regiao, eh_tech, log_vaga
+from src.scrapers._ats import avature_detalhes, avature_modelo, avature_feed, eh_banco_talentos, eh_regiao, eh_tech, log_vaga
 
 BASE = "https://jobs.siemens.com/en_US/externaljobs"
 TERMOS = ["Jundiai", "Campinas", "Sorocaba", "Piracicaba"]  # o feed corta em 20 itens: buscar por cidade e conferir o local no detalhe
@@ -24,15 +24,13 @@ def raspar():
         return []
 
     print(f"{len(ids)} vagas candidatas. Conferindo local no detalhe...")
+    ids = {i: t for i, t in ids.items() if not eh_banco_talentos(t)}
+    detalhes = avature_detalhes(BASE, ids)
     vagas = []
     for id_vaga, titulo in ids.items():
-        if eh_banco_talentos(titulo):
+        if id_vaga not in detalhes:
             continue
-        try:
-            url, campos = avature_detalhe(BASE, id_vaga)
-        except Exception as e:
-            print(f"    ⚠️ Detalhe indisponível ({titulo}): {e}")
-            continue
+        url, campos = detalhes[id_vaga]
         local = campos.get("Location(s)", "")
         modo = campos.get("Work mode", "")
         modelo = avature_modelo(modo, titulo)

@@ -39,7 +39,8 @@ def iniciar_ciclo_scraping():
 def finalizar_ciclo_scraping(empresas_ok):
     """
     Move para vagas_removidas as vagas nao atualizadas hoje — mas SO das empresas
-    cujo scraper funcionou neste ciclo (retornou >= 1 vaga).
+    cujo scraper funcionou neste ciclo: retornou >= 1 vaga, OU o site respondeu com vagas
+    mas nenhuma passou no filtro de região/tech (aí as antigas fecharam de verdade).
 
     Por que: se um scraper quebra (timeout, layout mudou), ele retorna [] e
     nenhuma vaga dele e atualizada. Sem esse filtro, TODAS as vagas da empresa
@@ -48,7 +49,8 @@ def finalizar_ciclo_scraping(empresas_ok):
     (o e-mail de alerta de scrapers vazios avisa).
 
     empresas_ok: valores do campo `empresa` das vagas coletadas hoje
-                 (ex.: {"Bosch", "Ambev Tech", "3M"}).
+                 (ex.: {"Bosch", "Ambev Tech", "3M"}) + empresas "site OK, sem vaga na região"
+                 (ver _ats.vagas_brutas e EMPRESA_NO_BANCO em config/settings.py).
     """
     print("Finalizando ciclo de scraping e limpando vagas antigas...")
     empresas_ok = sorted({e for e in (empresas_ok or []) if e})
@@ -70,7 +72,7 @@ def finalizar_ciclo_scraping(empresas_ok):
     preservadas = sb.table("vagas").select("empresa").lt("ultima_atualizacao", data_hoje).execute().data
     preservadas = [v["empresa"] for v in preservadas if v["empresa"] not in empresas_ok]
     if preservadas:
-        print(f"🛡️  {len(preservadas)} vagas preservadas de empresas cujo scraper não retornou nada hoje: "
+        print(f"🛡️  {len(preservadas)} vagas preservadas de empresas cujo site voltou vazio/quebrado hoje: "
               f"{sorted(set(preservadas))}")
 
     if not vagas_antigas:

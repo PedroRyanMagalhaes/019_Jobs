@@ -5,7 +5,7 @@ if __name__ == "__main__":
     root_dir = Path(__file__).parent.parent.parent
     sys.path.insert(0, str(root_dir))
 
-from src.scrapers._ats import get_html, log_vaga
+from src.scrapers._ats import somar_brutas, eh_regiao, get_html, log_vaga
 
 BASE = "https://search-careers.gm.com"
 BUSCA = f"{BASE}/pt/cargos/?search=&country=Brazil&pagesize=100"
@@ -13,7 +13,7 @@ REMOTO = ("remote", "remoto", "remota")
 
 
 def raspar():
-    """General Motors — HTML server-side via requests (sem navegador). Aceita Sorocaba e vagas remotas."""
+    """General Motors — HTML server-side via requests (sem navegador). Região estendida (Indaiatuba, Sorocaba...) e remotas."""
     print(f"Iniciando scraper da General Motors em {BUSCA} (HTML via requests)")
     try:
         soup = get_html(BUSCA)
@@ -22,6 +22,7 @@ def raspar():
         return []
 
     cards = soup.select("div.card-job")
+    somar_brutas(len(cards))
     print(f"{len(cards)} vagas no Brasil. Aplicando filtro...")
     vagas = []
     for card in cards:
@@ -38,7 +39,7 @@ def raspar():
         if not local:
             continue
         l = local.lower()
-        if "sorocaba" not in l and not any(w in l for w in REMOTO):
+        if not eh_regiao(local) and not any(w in l for w in REMOTO):
             print(f"    ❌ Rejeitada (cidade não aceita: {local})")
             continue
 

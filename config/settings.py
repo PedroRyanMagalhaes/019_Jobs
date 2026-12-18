@@ -203,9 +203,14 @@ SCRAPERS_ATIVOS = [
 # Scrapers em que "0 vagas" é o normal (empresa grande não-tech, ou quase sem vaga na RMC):
 # não entram no e-mail de alerta de scrapers vazios, senão o alerta vira ruído diário.
 # ⚠️ Contrapartida: se um destes quebrar, o alerta não avisa — conferir o log de vez em quando.
-# Vazio de propósito: todo scraper que voltar com 0 vagas entra no e-mail de alerta.
+# Vazio de propósito. O alerta só dispara quando o SITE voltou 0 vagas (scraper quebrado ou site vazio);
+# se havia vagas mas nenhuma passou no filtro de região/tech, não alerta (ver _ats.vagas_brutas).
 # Para silenciar uma empresa, adicione a chave dela aqui (ex.: "Cadence").
 SCRAPERS_SEM_ALERTA: set[str] = set()
+
+# Valor do campo `empresa` gravado nas vagas, quando difere do nome em SCRAPERS_ATIVOS.
+# Usado para limpar as vagas antigas de uma empresa cujo site respondeu mas sem vaga na região/tech.
+EMPRESA_NO_BANCO = {"Ambevtech": "Ambev Tech"}
 
 # Configuração da Gemini API
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "SUA_API_KEY_AQUI")  # Lê do arquivo .env

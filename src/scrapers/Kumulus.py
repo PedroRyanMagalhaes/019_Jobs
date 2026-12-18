@@ -7,7 +7,7 @@ if __name__ == "__main__":
 
 import requests
 
-from src.scrapers._ats import HEADERS, TIMEOUT, modelo_trabalho
+from src.scrapers._ats import somar_brutas, HEADERS, TIMEOUT, modelo_trabalho
 
 API = "https://api.quickin.io/public/careersites/kumulus/jobs"
 
@@ -29,6 +29,8 @@ def raspar():
     except Exception as e:
         print(f"❌ Erro ao buscar vagas da Kumulus: {e}")
         return []
+
+    somar_brutas(len(jobs))
 
     print(f"{len(jobs)} vagas publicadas no total. Aplicando filtro...")
     vagas = []

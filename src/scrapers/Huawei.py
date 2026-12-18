@@ -9,6 +9,7 @@ import time
 from playwright.sync_api import sync_playwright, TimeoutError
 from bs4 import BeautifulSoup
 from config.settings import EMPRESA_URLS, SCRAPER_CONFIG
+from src.scrapers._ats import somar_brutas
 import os
 
 def raspar():
@@ -101,6 +102,7 @@ def raspar():
                 # Filtra links que parecem ser de vagas
                 job_links = [link for link in all_links if 'jobId' in link.get('href', '')]
                 print(f"Links de vagas (com jobId): {len(job_links)}")
+                somar_brutas(len(job_links))
                 
                 if job_links:
                     print("\nProcessando vagas encontradas por links diretos...")
@@ -171,6 +173,7 @@ def raspar():
             else:
                 # Encontra todos os li dentro da tabela
                 vagas_items = tabela_vagas.find_all('li')
+                somar_brutas(len(vagas_items))
                 
                 if not vagas_items:
                     print("⚠️ Nenhuma vaga encontrada na tabela.")

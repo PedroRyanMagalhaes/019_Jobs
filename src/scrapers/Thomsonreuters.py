@@ -8,7 +8,12 @@ if __name__ == "__main__":
 from src.scrapers._ats import (_workday_locais, eh_banco_talentos, eh_regiao, eh_tech, log_vaga, modelo_trabalho,
                                workday_facetas, workday_vagas)
 
+import re
+
 HOST, TENANT, SITE = "thomsonreuters.wd5.myworkdayjobs.com", "thomsonreuters", "External_Career_Site"
+# Em Campinas a TR tem time de suporte do software Domínio: o eh_tech não pega "Analista de Suporte",
+# então suporte NA REGIÃO vai para o funil e o Gemini decide (remoto fora da região, não).
+SUPORTE = re.compile(r"\bsuporte\b", re.I)
 
 
 def raspar():
@@ -27,11 +32,14 @@ def raspar():
     vagas = []
     for job in jobs:
         titulo = (job.get("title") or "").strip()
-        if eh_banco_talentos(titulo) or not eh_tech(titulo):
+        if eh_banco_talentos(titulo) or not (eh_tech(titulo) or SUPORTE.search(titulo)):
             continue
         local = job.get("locationsText") or _workday_locais(HOST, TENANT, SITE, job) or ""
         modelo = modelo_trabalho(job.get("remoteType"), "Presencial")
-        if not (eh_regiao(local + " " + titulo) or modelo == "Remoto"):
+        na_regiao = eh_regiao(local + " " + titulo)
+        if not (na_regiao or modelo == "Remoto"):
+            continue
+        if not eh_tech(titulo) and not na_regiao:
             continue
         vaga = {
             "empresa": "Thomson Reuters",

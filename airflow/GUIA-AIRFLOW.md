@@ -39,7 +39,7 @@ as vagas em si vão direto pro Supabase.
 
 **Imports dentro da função.** Note que `from src.database import database` está
 *dentro* das tasks, não no topo do arquivo. O topo do arquivo é reexecutado a
-cada parse da DAG (a cada 5min aqui). Se o Playwright e os 25 scrapers fossem
+cada parse da DAG (a cada 5min aqui). Se o Playwright e os 80 scrapers fossem
 importados lá, você pagaria esse custo de RAM sem parar. É a otimização mais
 importante de DAG que existe.
 
@@ -66,7 +66,7 @@ O `mem_limit` é **teto, não reserva**: o Docker não tira essa RAM dos seus
 outros serviços, só impede o Airflow de passar dali. Se passar, o container é
 reiniciado em vez de o kernel matar outra coisa sua.
 
-O que garante 1 Chromium por vez é o **pool** `scrapers`, com 1 slot. Os 25
+O que garante 1 Chromium por vez é o **pool** `scrapers`, com 1 slot. Os 80
 scrapers entram na fila. Quando confirmar que tem folga, suba pra 2 em
 `Admin > Pools` na UI — sem mexer em código.
 
@@ -250,19 +250,18 @@ Vale entender, porque é o melhor exemplo de por que orquestrador ≠ cron.
 `ultima_atualizacao < hoje` — a lógica é "não apareceu no scraping de hoje, logo
 saiu do ar".
 
-No `app.py` essa função roda **sempre**, dentro do `try/except` que engole
-falhas de scraper. Então: se o scraper da Bosch quebrar (timeout, mudança de
-layout), as vagas da Bosch não são atualizadas → e em seguida são todas
-declaradas removidas. Você perde vagas válidas por causa de um erro técnico, e
-a newsletter sai sem elas.
+A correção vale para o `app.py` e para a DAG: `finalizar_ciclo_scraping(empresas_ok)`
+só limpa as empresas cujo scraper retornou **≥ 1 vaga** no ciclo. Se o scraper da
+Bosch quebrar (exceção ou `[]` porque o layout mudou), as vagas da Bosch ficam
+intactas e as das outras empresas são limpas normalmente.
 
-Na DAG, `fechar_ciclo` usa a `trigger_rule` padrão (`all_success`): se qualquer
-scraper falhar depois dos retries, a limpeza é **pulada** e os dados ficam
-intactos. O resto (`processar_funil`, `gerar_pagina`, `enviar_newsletter`) usa
-`all_done`, então a newsletter do dia sai normalmente. No dia seguinte, com
-todos os scrapers ok, a limpeza acontece.
+Na DAG, `fechar_ciclo` usa `trigger_rule="all_done"`: roda mesmo com scrapers
+falhando, e cada task `raspar` devolve no resumo quais empresas funcionaram.
+(A primeira versão usava `all_success`, que não protegia o caso mais comum — o
+scraper captura o erro e devolve `[]`, a task "passa" e a limpeza apagava tudo:
+foram 403 vagas no run de 2026-12-08.)
 
-Uma linha de configuração resolvendo uma perda de dados silenciosa — é isso que
+Resumo por task + limpeza seletiva resolvendo uma perda de dados silenciosa — é isso que
 você está comprando com o Airflow.
 
 ---

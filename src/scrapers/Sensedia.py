@@ -7,7 +7,7 @@ if __name__ == "__main__":
 
 import re
 
-from src.scrapers._ats import get_html, log_vaga
+from src.scrapers._ats import somar_brutas, get_html, log_vaga
 
 BASE = "https://sensedia.hire.trakstar.com"
 
@@ -22,6 +22,7 @@ def raspar():
         return []
 
     cards = soup.select(".js-careers-page-job-list-item")
+    somar_brutas(len(cards))
     print(f"{len(cards)} vagas publicadas. Aplicando filtro...")
     vagas = []
     for card in cards:

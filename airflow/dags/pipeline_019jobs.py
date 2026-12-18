@@ -8,7 +8,7 @@ log e historico proprios.
 preparar_ciclo
       |
       v
-raspar (x25, 1 por vez via pool "scrapers")
+raspar (x80, 1 por vez via pool "scrapers")
       |
       +--> alertar_vazios      (all_done: avisa mesmo se alguem falhou)
       |
@@ -51,7 +51,7 @@ import pendulum
 from airflow.sdk import dag, task
 
 # O codigo do app e montado em /opt/019jobs e entra no PYTHONPATH pelo compose.
-from config.settings import SCRAPERS_ATIVOS, SCRAPERS_SEM_ALERTA, EMPRESA_URLS
+from config.settings import SCRAPERS_ATIVOS, SCRAPERS_SEM_ALERTA, EMPRESA_URLS, EMPRESA_NO_BANCO
 
 log = logging.getLogger(__name__)
 
@@ -88,6 +88,8 @@ EMPRESAS = [
         "modulo": _nome_modulo(chave),
         "url": _url_empresa(chave),
         "alertar": chave not in SCRAPERS_SEM_ALERTA,
+        # Valor do campo `empresa` nas vagas (para limpar quando o site responde sem vaga na região/tech)
+        "empresa_no_banco": EMPRESA_NO_BANCO.get(chave, nome),
     }
     for chave, nome in SCRAPERS_ATIVOS
 ]
@@ -155,18 +157,28 @@ def pipeline_019jobs():
         falhar nao impede a Dell de rodar - diferente do loop do app.py.
 
         O import do modulo e feito aqui dentro (nao no topo do arquivo) para o
-        parse da DAG nao carregar os 25 scrapers e o Playwright a cada 5min.
+        parse da DAG nao carregar os 80 scrapers e o Playwright a cada 5min.
         """
         from airflow.sdk import get_current_context
 
         from src.database import database
+        from src.scrapers import _ats
 
         # Em TaskFlow o nome do map index vem de uma variavel injetada no
         # contexto (nao de task.op_kwargs, que e a sintaxe dos operators).
         get_current_context()["nome_empresa"] = empresa["nome"]
 
         modulo = importlib.import_module(f"src.scrapers.{empresa['modulo']}")
+        _ats.zerar_brutas()
         vagas = modulo.raspar() or []
+        # Vagas que o site devolveu ANTES dos filtros de região/tech. None = o scraper não informa,
+        # ou alguma busca falhou no meio (aí o 0 não é confiável).
+        brutas = None if _ats.houve_falha() else _ats.vagas_brutas()
+        empresas = {v.get("empresa") for v in vagas if v.get("empresa")}
+        if not vagas and brutas:
+            # Site OK, só nada na região/tech: sem alerta, e as vagas antigas da empresa podem ser limpas.
+            log.info("%s: %d vagas no site, nenhuma na regiao/tech", empresa["nome"], brutas)
+            empresas.add(empresa["empresa_no_banco"])
 
         novas = sum(1 for vaga in vagas if database.salvar_vaga(vaga))
         log.info("%s: %d vagas coletadas, %d novas", empresa["nome"], len(vagas), novas)
@@ -178,21 +190,22 @@ def pipeline_019jobs():
             "url": empresa["url"],
             "alertar": empresa["alertar"],
             "coletadas": len(vagas),
+            "brutas": brutas,
             "novas": novas,
             # Valor do campo `empresa` gravado nas vagas (pode diferir do nome
             # exibido, ex.: "Ambev Tech", "3M"). E o que o fechar_ciclo usa.
-            "empresas": sorted({v.get("empresa") for v in vagas if v.get("empresa")}),
+            "empresas": sorted(empresas),
         }
 
     @task(trigger_rule="all_done")
     def alertar_vazios(resumos: list[dict]) -> None:
         """
-        Avisa por e-mail sobre scrapers que voltaram vazios (layout do site
-        provavelmente mudou). `all_done` porque o alerta e justamente o que
+        Avisa por e-mail sobre scrapers cujo SITE voltou 0 vagas (layout mudou /
+        scraper quebrado). Havia vagas mas nenhuma na regiao/tech -> nao alerta. `all_done` porque o alerta e justamente o que
         interessa quando algo deu errado acima.
         """
         vazios = [(r["nome"], r["url"]) for r in resumos
-                  if r and r["coletadas"] == 0 and r.get("alertar", True)]
+                  if r and r["coletadas"] == 0 and not r.get("brutas") and r.get("alertar", True)]
         if not vazios:
             log.info("Todos os scrapers retornaram vagas.")
             return

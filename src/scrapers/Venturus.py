@@ -9,7 +9,7 @@ import re
 
 import requests
 
-from src.scrapers._ats import HEADERS, TIMEOUT, log_vaga, slugify
+from src.scrapers._ats import somar_brutas, HEADERS, TIMEOUT, log_vaga, slugify
 
 API = "https://api.inhire.app/job-posts/public/pages"
 
@@ -27,6 +27,8 @@ def raspar():
     except Exception as e:
         print(f"❌ Erro ao buscar vagas da Venturus: {e}")
         return []
+
+    somar_brutas(len(jobs))
 
     print(f"{len(jobs)} vagas publicadas no total. Aplicando filtro...")
     vagas = []

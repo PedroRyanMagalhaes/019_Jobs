@@ -76,12 +76,18 @@ Piracicaba (Atibaia deliberately excluded), accept remote-Brazil jobs, and skip 
 Gupy ones just call `regra_gupy(empresa_tech=...)`.
 Big non-tech companies (banks, pharma, consumer goods, logistics) must pass `eh_rmc` **and** `eh_tech` so the Gemini funnel
 isn't flooded; tech companies take every RMC job (plus remote-Brazil where noted).
-Rules for new scrapers: filter country/region **at the source** (never download worldwide jobs), keep the `url_vaga` format stable
+Rules for new scrapers: filter country/region **at the source** (never download worldwide jobs; prefer country-level over
+city/radius searches so the raw count tells "site OK" apart from "nothing in the region"), call `somar_brutas` if not using a helper, keep the `url_vaga` format stable
 (it is the dedup key), and prefer the API to Playwright. Per-site notes: `data/mapeamento-sites-vagas.md`.
 
-`finalizar_ciclo_scraping(empresas_ok)` only removes stale jobs of companies whose scraper returned ≥1 job in this cycle —
-a broken scraper keeps its jobs (the "scrapers vazios" alert e-mail still fires, except for keys in
-`SCRAPERS_SEM_ALERTA` in `config/settings.py`, currently empty on purpose: every scraper with 0 jobs is reported).
+`finalizar_ciclo_scraping(empresas_ok)` only removes stale jobs of companies whose scraper worked this cycle. "Worked" =
+returned ≥1 job, **or** the site returned jobs but none passed the region/tech filter. The "scrapers vazios" alert e-mail
+fires only when the **site itself** returned 0 jobs (broken scraper), not when filters dropped everything. This uses the raw
+counter in `_ats.py` (`zerar_brutas` / `vagas_brutas` / `houve_falha`). Every list-fetching helper is decorated with
+`@_conta_brutas`; scrapers with their own fetch code call `somar_brutas(len(raw_list))`; any helper or `get_html` exception
+sets `houve_falha()` so a partial fetch never counts as "site OK". A scraper that reports nothing (`None`) keeps the old
+behaviour (0 → alert, jobs preserved). `EMPRESA_NO_BANCO` maps keys whose `empresa` field differs from the display name.
+`SCRAPERS_SEM_ALERTA` is empty on purpose.
 
 ### Smart funnel (`src/filtro_funil.py` + `src/database/processa_funil.py`)
 Three-stage classification:

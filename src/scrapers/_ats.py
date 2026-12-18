@@ -40,6 +40,62 @@ def modelo_trabalho(valor, padrao="Não informado"):
 
 
 # --------------------------------------------------------------------------
+# Contagem de vagas "brutas" (antes dos filtros de região/tech)
+# O alerta de scraper vazio só deve disparar quando o SITE voltou 0 vagas (scraper quebrado),
+# não quando havia vagas mas nenhuma de tech na região. Cada helper que busca a lista do ATS
+# soma aqui o que recebeu; app.py e a DAG zeram antes de cada scraper e leem depois.
+# None = o scraper não passou por nenhum helper contado (aí 0 coletadas continua alertando).
+# --------------------------------------------------------------------------
+_brutas = None
+_falhou = False  # alguma busca deu erro no meio: o "0 vagas" pode ser falso -> não limpar, alertar
+
+
+def zerar_brutas():
+    global _brutas, _falhou
+    _brutas, _falhou = None, False
+
+
+def houve_falha():
+    return _falhou
+
+
+def somar_brutas(n):
+    """Para scrapers com busca própria (sem helper): informar quantas vagas o site devolveu antes do filtro."""
+    global _brutas
+    _brutas = (_brutas or 0) + int(n)
+
+
+def vagas_brutas():
+    return _brutas
+
+
+def _conta_brutas(func):
+    import functools
+
+    @functools.wraps(func)
+    def envolvida(*args, **kwargs):
+        resultado = _marca_falha(func)(*args, **kwargs)
+        if isinstance(resultado, list):
+            somar_brutas(len(resultado))
+        return resultado
+    return envolvida
+
+
+def _marca_falha(func):
+    import functools
+
+    @functools.wraps(func)
+    def envolvida(*args, **kwargs):
+        global _falhou
+        try:
+            return func(*args, **kwargs)
+        except Exception:
+            _falhou = True
+            raise
+    return envolvida
+
+
+# --------------------------------------------------------------------------
 # Gupy
 # --------------------------------------------------------------------------
 _NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
@@ -57,6 +113,7 @@ class _GupyUnderscoreAdapter(requests.adapters.HTTPAdapter):
         super().init_poolmanager(*args, **kwargs)
 
 
+@_conta_brutas
 def gupy_vagas(subdominio):
     """Retorna a lista crua de vagas de https://<subdominio>.gupy.io/ (todas, sem paginação)."""
     url = f"https://{subdominio}.gupy.io/"
@@ -168,6 +225,7 @@ def workday_facetas(host, tenant, site, nomes):
     return aplicadas
 
 
+@_conta_brutas
 def workday_vagas(host, tenant, site, applied_facets, search_text=""):
     """Busca todas as vagas (paginando de 20 em 20) com os filtros aplicados na fonte."""
     vagas, offset, total = [], 0, None
@@ -254,6 +312,7 @@ def raspar_workday(empresa, host, tenant, site, idioma, filtros_por_nome, aceita
 # --------------------------------------------------------------------------
 # Utilitários comuns
 # --------------------------------------------------------------------------
+@_marca_falha
 def get_html(url, **kwargs):
     """GET simples devolvendo BeautifulSoup (para sites que já entregam o HTML pronto)."""
     from bs4 import BeautifulSoup
@@ -279,6 +338,7 @@ def log_vaga(vaga):
 # --------------------------------------------------------------------------
 # SmartRecruiters (API pública)
 # --------------------------------------------------------------------------
+@_conta_brutas
 def smartrecruiters_vagas(company_id, **filtros):
     """
     Todas as vagas de uma empresa no SmartRecruiters, com filtros na fonte
@@ -302,6 +362,7 @@ def smartrecruiters_vagas(company_id, **filtros):
 # --------------------------------------------------------------------------
 # Greenhouse (API pública de job boards)
 # --------------------------------------------------------------------------
+@_conta_brutas
 def greenhouse_vagas(board):
     resp = requests.get(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs", headers=HEADERS, timeout=TIMEOUT)
     resp.raise_for_status()
@@ -311,6 +372,7 @@ def greenhouse_vagas(board):
 # --------------------------------------------------------------------------
 # SAP SuccessFactors — Career Site Builder (API interna, precisa de CSRF da página)
 # --------------------------------------------------------------------------
+@_conta_brutas
 def successfactors_csb_vagas(base_url, locale="pt_BR", facet_filters=None, search_path="/search/"):
     """
     Sites "novos" do SuccessFactors (ex.: join.cnh.com, basf.jobs).
@@ -416,6 +478,7 @@ def eh_tech(*textos):
 # --------------------------------------------------------------------------
 # Phenom People (API /widgets usada pelo próprio site)
 # --------------------------------------------------------------------------
+@_conta_brutas
 def phenom_vagas(base_url, keywords, lang="en_global", country="global", page_id="page20", tamanho=50):
     """
     Busca no Phenom (ex.: careers.dhl.com, careers.merckgroup.com) via POST /widgets.
@@ -446,6 +509,7 @@ def phenom_vagas(base_url, keywords, lang="en_global", country="global", page_id
 # --------------------------------------------------------------------------
 # Radancy / TMP (HTML server-side: careers.<empresa>.com/search-jobs/<termo>)
 # --------------------------------------------------------------------------
+@_conta_brutas
 def radancy_vagas(base_url, termo, max_paginas=3):
     """
     Sites Radancy (ex.: careers.synopsys.com, careers.unilever.com).
@@ -478,6 +542,7 @@ def radancy_vagas(base_url, termo, max_paginas=3):
 # --------------------------------------------------------------------------
 # Radancy com faceta de local (quando a palavra-chave na URL não filtra, ex.: Cargill)
 # --------------------------------------------------------------------------
+@_conta_brutas
 def radancy_facet_vagas(base_url, facet_id, facet_type, facet_nome, por_pagina=100, max_paginas=5):
     """
     Busca AJAX do Radancy (GET <base>/search-jobs/results) com UMA faceta aplicada
@@ -521,6 +586,7 @@ def radancy_facet_vagas(base_url, facet_id, facet_type, facet_nome, por_pagina=1
 # --------------------------------------------------------------------------
 # izirh (ATS brasileiro; ex.: gruponc.izirh.io = Grupo EMS)
 # --------------------------------------------------------------------------
+@_conta_brutas
 def izirh_vagas(subdominio):
     """
     1) GET  izi-api-v2 .../api/subdomains/<subdominio>  -> tenantId
@@ -552,6 +618,7 @@ def izirh_vagas(subdominio):
 # --------------------------------------------------------------------------
 # VAGAS.com — "trabalhe conosco" (HTML server-side; ex.: trabalheconosco.vagas.com.br/white-martins)
 # --------------------------------------------------------------------------
+@_conta_brutas
 def vagascom_vagas(slug, max_paginas=20):
     """Retorna [(titulo, local, url)] de https://trabalheconosco.vagas.com.br/<slug>/oportunidades?pagina=N."""
     base = "https://trabalheconosco.vagas.com.br"
@@ -577,6 +644,7 @@ def vagascom_vagas(slug, max_paginas=20):
 # --------------------------------------------------------------------------
 # Avature (ex.: jobs.siemens.com, kyndryl.avature.net) — feed RSS + página de detalhe
 # --------------------------------------------------------------------------
+@_conta_brutas
 def avature_feed(base_url, termo):
     """
     Feed RSS da busca por palavra-chave: <base>/SearchJobs/<termo>/feed/ -> [(titulo, id_vaga)].
@@ -610,9 +678,29 @@ def avature_detalhe(base_url, id_vaga):
     return url, campos
 
 
+def avature_detalhes(base_url, ids, workers=6):
+    """
+    avature_detalhe() de vários ids em paralelo -> {id: (url, campos)}; id com erro fica de fora (e é logado).
+    O Avature responde devagar (~3-4s por página): em série a Kyndryl passava de 7 min, perto do
+    execution_timeout de 8 min da task no Airflow.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    def buscar(id_vaga):
+        try:
+            return id_vaga, avature_detalhe(base_url, id_vaga)
+        except Exception as e:
+            print(f"    ⚠️ Detalhe indisponível (id {id_vaga}): {e}")
+            return id_vaga, None
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return {i: r for i, r in pool.map(buscar, list(ids)) if r}
+
+
 # --------------------------------------------------------------------------
 # Eightfold (ex.: jobs.eaton.com -> eaton.eightfold.ai) — API /api/pcsx/search
 # --------------------------------------------------------------------------
+@_conta_brutas
 def eightfold_vagas(host, domain, location):
     """Todas as posições da busca por local (paginando pelo 'start'). Precisa do cookie da página /careers."""
     sessao = requests.Session()
@@ -635,6 +723,7 @@ def eightfold_vagas(host, domain, location):
 # --------------------------------------------------------------------------
 # SAP SuccessFactors "clássico" (RMK: careers.ey.com, careers.mahle.com) — HTML server-side
 # --------------------------------------------------------------------------
+@_conta_brutas
 def successfactors_rmk_vagas(base_url, params, max_paginas=20):
     """
     GET <base>/search/?<params>&startrow=N, lendo tr.data-row. Retorna [(titulo, local, url)].
@@ -667,12 +756,14 @@ def successfactors_rmk_vagas(base_url, params, max_paginas=20):
 # --------------------------------------------------------------------------
 # Recruitee (ex.: cpqd.recruitee.com) e inhire (ex.: matera.inhire.app) — APIs públicas
 # --------------------------------------------------------------------------
+@_conta_brutas
 def recruitee_vagas(subdominio):
     resp = requests.get(f"https://{subdominio}.recruitee.com/api/offers/", headers=HEADERS, timeout=TIMEOUT)
     resp.raise_for_status()
     return resp.json().get("offers") or []
 
 
+@_conta_brutas
 def inhire_vagas(tenant):
     resp = requests.get("https://api.inhire.app/job-posts/public/pages", timeout=TIMEOUT,
                         headers={**HEADERS, "Accept": "application/json", "X-Tenant": tenant})

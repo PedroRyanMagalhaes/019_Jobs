@@ -7,7 +7,7 @@ if __name__ == "__main__":
 
 import re
 
-from src.scrapers._ats import eh_rmc, eh_tech, get_html, log_vaga
+from src.scrapers._ats import eh_rmc, eh_tech, get_html, log_vaga, somar_brutas
 
 BASE = "https://jobdetails.nestle.com"
 CIDADES = ["Campinas", "Cordeirópolis", "Americana", "Indaiatuba", "Jundiaí"]  # busca por cidade (filtro na fonte)
@@ -23,7 +23,9 @@ def raspar():
     try:
         for cidade in CIDADES:
             soup = get_html(f"{BASE}/search/", params={"q": "", "locationsearch": cidade, "startrow": 0})
-            for tr in soup.select("tr.data-row"):
+            linhas = soup.select("tr.data-row")
+            somar_brutas(len(linhas))
+            for tr in linhas:
                 link = tr.select_one("a.jobTitle-link")
                 local_tag = tr.select_one("span.jobLocation")
                 if not link or not local_tag:

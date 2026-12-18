@@ -7,7 +7,7 @@ if __name__ == "__main__":
 
 import re
 
-from src.scrapers._ats import get_html, log_vaga
+from src.scrapers._ats import somar_brutas, get_html, log_vaga
 
 BASE = "https://vagas.cpfl.com.br"
 
@@ -31,6 +31,8 @@ def raspar():
     except Exception as e:
         print(f"❌ Erro ao buscar vagas da CPFL: {e}")
         return []
+
+    somar_brutas(len(linhas))
 
     print(f"{len(linhas)} vagas publicadas. Aplicando filtro 'Campinas, BR'...")
     vagas, vistas = [], set()

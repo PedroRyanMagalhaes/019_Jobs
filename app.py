@@ -27,7 +27,8 @@ from src.scrapers import Cnhindustrial
 from src.scrapers import (Cadence, Hp, Broadcom, Santander, Bayer, Serasa, Syngenta, Dhl, Merck, Basf, Nestle, Unilever, Synopsys, Pepsico, Assertiva, Clearsale, Icarotech, Itau, Eurofarma, Suzano)
 from src.scrapers import (Agibank, Ems, Fedex, Whitemartins, Raizen, Ache, Sofist, Tetrapak, Nttdata, Cargill, Ups, Pirelli, Mercedes)
 from src.scrapers import (Eaton, Kyndryl, Cpqd, Cnpem, Siemens, Caterpillar, Matera, Thomsonreuters, Pwc, Ey, Mahle, Flex, Sidi, Padtec, Stefanini, Montreal, Topaz, Hitss, Arcor, Elgin, Stine, Michelin)
-from config.settings import SCRAPERS_ATIVOS, SCRAPERS_SEM_ALERTA, EMPRESA_URLS, ENV
+from config.settings import SCRAPERS_ATIVOS, SCRAPERS_SEM_ALERTA, EMPRESA_URLS, ENV, EMPRESA_NO_BANCO
+from src.scrapers import _ats
 
 
 # Mapeamento de nomes para módulos
@@ -147,10 +148,14 @@ def main():
     for scraper_module, nome_empresa, modulo_key in SCRAPERS_A_EXECUTAR:
         print(f"\n--- PASSO: Executando Scraper da {nome_empresa} ---")
         vagas_coletadas = []
+        _ats.zerar_brutas()
         try:
             vagas_coletadas = scraper_module.raspar()
         except Exception as e:
             print(f"❌ Falha crítica ao executar o scraper da {nome_empresa}: {e}")
+        # O que o site devolveu ANTES dos filtros (None = scraper não informa). Se alguma busca falhou no
+        # meio, o 0 não é confiável: trata como vazio (alerta e preserva as vagas).
+        brutas = None if _ats.houve_falha() else _ats.vagas_brutas()
 
         if vagas_coletadas:
             print(f"Processando {len(vagas_coletadas)} vagas encontradas na {nome_empresa}...")
@@ -161,8 +166,13 @@ def main():
                     novas_vagas_salvas += 1
             print(f"\nResumo {nome_empresa}: {novas_vagas_salvas} novas vagas foram salvas.")
             total_novas_vagas += novas_vagas_salvas
+        elif brutas:
+            # O site respondeu com vagas, só nenhuma passou no filtro (região/tech): scraper OK, sem alerta,
+            # e as vagas antigas dessa empresa podem ser limpas normalmente.
+            print(f"ℹ️  {nome_empresa}: {brutas} vagas no site, nenhuma na região/tech.")
+            empresas_ok.add(EMPRESA_NO_BANCO.get(modulo_key, nome_empresa))
         else:
-            print(f"⚠️  Nenhuma vaga retornada pela {nome_empresa}.")
+            print(f"⚠️  Nenhuma vaga retornada pela {nome_empresa} (site sem vagas ou scraper quebrado).")
             if modulo_key not in SCRAPERS_SEM_ALERTA:
                 scrapers_vazios.append((nome_empresa, _url_empresa(modulo_key)))
 

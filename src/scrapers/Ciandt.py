@@ -9,7 +9,7 @@ import re
 
 import requests
 
-from src.scrapers._ats import HEADERS, TIMEOUT, modelo_trabalho
+from src.scrapers._ats import somar_brutas, HEADERS, TIMEOUT, modelo_trabalho
 
 API = "https://api.lever.co/v0/postings/ciandt?mode=json"
 
@@ -32,6 +32,8 @@ def raspar():
     except Exception as e:
         print(f"❌ Erro ao buscar vagas da CI&T: {e}")
         return []
+
+    somar_brutas(len(jobs))
 
     print(f"{len(jobs)} vagas publicadas no total. Aplicando filtro...")
     vagas = []

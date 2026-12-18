@@ -7,7 +7,7 @@ if __name__ == "__main__":
 
 import requests
 
-from src.scrapers._ats import HEADERS, TIMEOUT, log_vaga, modelo_trabalho
+from src.scrapers._ats import somar_brutas, HEADERS, TIMEOUT, log_vaga, modelo_trabalho
 
 API = "https://careers.deere.com/api/pcsx/search"
 
@@ -31,6 +31,8 @@ def raspar():
     except Exception as e:
         print(f"❌ Erro ao buscar vagas da John Deere: {e}")
         return []
+
+    somar_brutas(len(jobs))
 
     print(f"{len(jobs)} vagas no Brasil. Aplicando filtro...")
     vagas = []

@@ -7,7 +7,7 @@ if __name__ == "__main__":
 
 import re
 
-from src.scrapers._ats import eh_rmc, eh_tech, get_html, log_vaga
+from src.scrapers._ats import somar_brutas, eh_rmc, eh_tech, get_html, log_vaga
 
 BASE = "https://prl-prd-pc.lg.com.br"
 BUSCA = f"{BASE}/Vagas/c/1D46EB9C-4170-4223-93B5-6A968E76A7EA/p/trabalheconosco/pt-BR/Busca/Vagas"
@@ -36,6 +36,7 @@ def raspar():
     municipios = _municipios(soup)
     so_rmc = bool(municipios) and all(eh_rmc(c) for c in municipios)
     cards = soup.select("div.vaga")
+    somar_brutas(len(cards))
     print(f"{len(cards)} vagas publicadas (municípios no filtro: {municipios}). Aplicando filtro...")
 
     vagas = []
