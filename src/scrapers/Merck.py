@@ -15,10 +15,13 @@ def _eh_ti(job):
 
 
 def raspar():
-    """Merck (Phenom People) — busca "Campinas" via API /widgets; região de Campinas + vagas de TI."""
-    print(f"Iniciando scraper da Merck via API Phenom ({BASE}, keywords=Campinas)")
+    """
+    Merck (Phenom People) — buscas "Campinas" e "Brazil" via API /widgets; região de Campinas + vagas de TI.
+    A busca "Brazil" garante que o site devolve algo quando não há vaga em Campinas (senão o alerta dispara à toa).
+    """
+    print(f"Iniciando scraper da Merck via API Phenom ({BASE}, keywords=Campinas/Brazil)")
     try:
-        jobs = phenom_vagas(BASE, "Campinas", lang="en_global")
+        jobs = phenom_vagas(BASE, "Campinas", lang="en_global") + phenom_vagas(BASE, "Brazil", lang="en_global")
     except Exception as e:
         print(f"❌ Erro ao buscar vagas da Merck: {e}")
         return []
