@@ -31,7 +31,15 @@ definir() {  # definir CHAVE VALOR -> só preenche se estiver vazio
     echo "  gerado: ${chave}"
 }
 
-sed -i "s|^AIRFLOW_UID=.*|AIRFLOW_UID=$(id -u)|" .env
+# Logado como root? O container NÃO deve rodar como uid 0: usa o uid padrão da imagem (50000).
+# Ele roda com grupo 0 (root), então basta dar escrita ao grupo no repo (docs/index.html, .git) e nas pastas.
+if [ "$(id -u)" = "0" ]; then
+    UID_AIRFLOW=50000
+    chmod -R g+rwX "$(cd .. && pwd)"
+else
+    UID_AIRFLOW="$(id -u)"
+fi
+sed -i "s|^AIRFLOW_UID=.*|AIRFLOW_UID=${UID_AIRFLOW}|" .env
 definir FERNET_KEY "$(python3 -c 'import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())')"
 definir JWT_SECRET "$(openssl rand -hex 32)"
 definir POSTGRES_PASSWORD "$(openssl rand -hex 16)"
@@ -40,7 +48,8 @@ chmod 600 .env
 
 # --- 2) Pastas montadas com o dono certo ------------------------------------
 mkdir -p logs config dags
-sudo chown -R "$(id -u)":0 logs config 2>/dev/null || true
+chown -R "${UID_AIRFLOW}":0 logs config 2>/dev/null || sudo chown -R "${UID_AIRFLOW}":0 logs config 2>/dev/null || true
+chmod -R g+rwX logs config
 
 # --- 3) Build + init + subida -----------------------------------------------
 docker compose build
