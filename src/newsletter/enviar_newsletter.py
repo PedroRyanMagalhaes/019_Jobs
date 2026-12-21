@@ -20,7 +20,8 @@ load_dotenv()
 
 def renderizar_newsletter(vagas, total_vagas_ativas, pagina_url, token_usuario=''):
     """Renderiza template HTML com Jinja2"""
-    template_dir = os.path.join('src', 'templates')
+    # Caminho absoluto: o Airflow roda a task fora da raiz do projeto.
+    template_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'templates')
     env = Environment(loader=FileSystemLoader(template_dir))
     template = env.get_template('newsletter_base.html')
 
